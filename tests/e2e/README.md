@@ -24,7 +24,7 @@ PLAYWRIGHT=/path/to/node_modules/playwright CHROME=~/.cache/ms-playwright/chromi
 kill %1
 ```
 
-`drive.cjs` launches Chromium with SwiftShader so WebGL is on; check `"webgl": true` before trusting a result. Key presses don't reliably reach the game in headless Chromium, so it moves through the scenes' own handlers (`commandNewGame`, `onSavefileOk`). Screenshots go next to the script (`shot-*.png`, git-ignored).
+`drive.cjs` launches Chromium with SwiftShader so WebGL is on; check `"webgl": true` before trusting a result. Key presses reach the game unreliably in headless Chromium, so it moves through the scenes' own handlers (`commandNewGame`, `onSavefileOk`); only the walk uses keys. Screenshots go next to the script (`shot-*.png`, git-ignored).
 
 ## Expected result (2026-11-23)
 

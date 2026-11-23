@@ -29,7 +29,7 @@ These rules are the reason the tool is shaped as it is. Don't weaken one without
 - **Paths stay inside the game folder:** resolve, then `is_relative_to` the resolved game folder; refuse `..`, absolute paths, backslashes and NUL; symlinks that point out fail the check. Keep `test_stays_inside_the_game` covering every way out.
 - **Every answer** carries the CSP from `csp()`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`. `script-src` has `'unsafe-eval'` only because PIXI needs it (checked with `tests/e2e`); don't add `'unsafe-inline'` scripts or other origins.
 - **Nothing is logged** by the games server (`log_message`, `log_error`, `handle_error`): paths carry tokens. `test_nothing_is_logged` checks it.
-- **Save POSTs**: JSON only, `Origin` (when sent) must be the games server itself, size capped (`POST_MAX`, and `SAVE_MAX` / `SAVES_MAX` in the library).
+- **Save POSTs**: JSON only, `Origin` (when sent) must be the games server itself, size capped (`POST_MAX`, and `SAVE_MAX` / `SAVES_MAX` in the library). The body is read before the token is checked so a keep-alive connection stays in step; that lets a local client make the server read up to `POST_MAX` per request, which is accepted on a loopback-only server.
 - **`frame_ancestors`** is a constructor argument: `'none'` standalone (games open in their own tab); a host that frames the player passes its page origin.
 - A plugin that replaces `StorageManager` itself runs after the shim and wins. That's accepted: the game then saves in the browser, not on the server.
 
