@@ -4,6 +4,8 @@ Each release has a `## <version>` section. The release pipeline publishes that s
 
 ## Unreleased
 
+- Opened from another device, **Play** says games can only be played on the computer running the server (the games server listens on 127.0.0.1 only), instead of opening an address that doesn't answer.
+
 ## 0.1.0
 
 First release.

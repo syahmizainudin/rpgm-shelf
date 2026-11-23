@@ -164,14 +164,18 @@ $("grid").onclick = e => {
   $("gameDlg").showModal();
 };
 $("gClose").onclick = () => $("gameDlg").close();
+const LOOPBACK = ["127.0.0.1", "localhost"];
 $("gPlay").onclick = async () => {
   if (!open) return;
+  // The games server listens on this computer only (127.0.0.1).
+  if (!LOOPBACK.includes(location.hostname))
+    return say($("gMsg"), "Games can only be played on the computer running the server, for now.", true);
   // Open the tab first (in the click), then point it at the game once the server has a token.
   const tab = window.open("about:blank", "_blank");
   try {
     const p = await api("/api/games/play", { id: open.id });
     // The other loopback name, so the game's origin doesn't share this page's cookies.
-    const host = location.hostname === "127.0.0.1" ? "localhost" : location.hostname === "localhost" ? "127.0.0.1" : location.hostname;
+    const host = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
     const url = `http://${host}:${p.port}${p.path}`;
     if (tab) { tab.opener = null; tab.location.href = url; } else location.href = url;
     $("gameDlg").close();
