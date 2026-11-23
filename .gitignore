@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.part
+build/
+dist/
+*.egg-info/
+.deps/
+*.db
+*.db-wal
+*.db-shm
+tests/e2e/shot-*.png
+node_modules/

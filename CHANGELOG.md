@@ -1,0 +1,16 @@
+# Changelog
+
+Each release has a `## <version>` section. The release pipeline publishes that section as the GitHub release notes, and refuses to release a version without one.
+
+## Unreleased
+
+## 0.1.0
+
+First release.
+
+- **Library:** folders of RPG Maker games, scanned for MV and MZ games (plain or with a `www/` folder), with title, version, title-screen cover (decrypted when encrypted) and a "may not run in a browser" flag for games whose plugins use NW.js. Missing games, and games in a removed folder, keep their saves.
+- **Player:** MV games play in the browser on a separate games server (a second port), opened with a play token for one user and one game. MZ games are listed, not playable yet.
+- **Saves on the server**, per user and game, through a script loaded before the game's own (`shim_mv.js`). A save that can't be stored shows a note in the game.
+- **Kept apart:** the games server never reads cookies, logs nothing, stays inside each game's folder, and sends a strict CSP, `no-referrer` and `no-store`. The page opens games under the other loopback name, so the two don't share cookies.
+- **For hosts:** `GamesAPI(user_of=, can=)` with `games.play` and `games.manage`; `GameServer(frame_ancestors=)` for a host that frames the player.
+- Commands: `rpgm-shelf ui`, `add`, `scan`, `roots`, `list`.

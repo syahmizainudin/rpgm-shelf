@@ -1,0 +1,68 @@
+# rpgm-shelf
+
+A library and browser player for RPG Maker MV games. Point it at a folder of games, browse them by title screen, and play in the browser. Saves are kept on the server for each user, so they follow you to any browser.
+
+- **MV games play.** MZ games are listed but can't be played yet: MZ saves differently and needs its own support, which waits for a real MZ game to test with.
+- **Games run on their own server.** A game is JavaScript written by someone else. It runs on a second port, never on the library page, so it can't use the page's sign-in or call its API. See [How games are kept apart](#how-games-are-kept-apart).
+- **Game folders are only read.** Nothing is written into a game's folder. Saves live in rpgm-shelf's database.
+
+It runs on its own; harbor (a private project) will mount it as a Games tab.
+
+## Install
+
+Python 3.10 or newer.
+
+```bash
+pip install git+https://github.com/syahmizainudin/rpgm-shelf@v0.1.0
+```
+
+From a checkout: `pip install --target .deps .`, then run `bin/rpgm-shelf` with `PYTHONPATH=.deps`.
+
+## Use
+
+```bash
+rpgm-shelf add /mnt/d/Games      # add a folder of games and scan it
+rpgm-shelf ui --open             # the library on http://127.0.0.1:8770/, games on port 8771
+```
+
+| Command | What it does |
+|---|---|
+| `ui [-p 8770] [--games-port 8771] [--open] [--no-scan]` | The library page and the games server. Rescans the folders at start-up unless `--no-scan`. |
+| `add FOLDER` | Add a folder of games and scan it. |
+| `scan` | Rescan every folder: new, changed and missing games. |
+| `roots` | List the folders. |
+| `list` | List the games. |
+
+`--db` (or `RPGM_SHELF_DB`) picks the database; the default is `~/.local/share/rpgm-shelf/games.db`.
+
+### What counts as a game
+
+A folder with `index.html` and `data/System.json` (a game exported for the web, or the project folder), or a desktop export whose `www/` folder holds them. `js/rpg_core.js` makes it MV and `js/rmmz_core.js` MZ. Games are found up to four folders deep, one game per folder.
+
+- **Title:** from `System.json`, else the folder name. **Version:** from `package.json`.
+- **Cover:** the title screen image, decrypted when the game's images are encrypted.
+- **"May not run in a browser":** a plugin uses features of the desktop player (NW.js: `require(`, `nw.gui`, `process.`). The game is still listed and you can try it.
+- **Missing games keep their saves.** A game whose folder disappears, or whose folder you remove from the library, is hidden, and its saves stay. When the folder is back, the game and its saves are too.
+
+### Playing
+
+Click a game, then **Play**. It opens in a new tab on the games server. Saving in the game saves to rpgm-shelf, and loading reads from it. If a save can't be stored (the play session ended, the server stopped), the game shows a red note at the top instead of losing it quietly. A play session lasts 12 hours after its last use; after that, reopen the game from the library.
+
+## How games are kept apart
+
+- **A second port.** The library page and its API are on one port, and games on another. Browsers treat them as different sites, so a game can't call the page's API or read its answers.
+- **Separate cookies.** Browsers send a host's cookies to every port of it. The games server never reads cookies, and the page opens games under the other loopback name (`localhost` when you use `127.0.0.1`, and the other way round), so the two don't even share cookies. That second part only helps on this computer: with one shared host name (such as through Tailscale) the cookies are shared, and the first part is what protects you.
+- **Play tokens.** Opening a game makes a random token for you and that game. The game's address carries it, and it reaches only that game's files and your saves for it.
+- **A strict content policy.** A game may load only from the games server. `'unsafe-eval'` is allowed because MV's graphics library builds code at run time and doesn't draw without it.
+- **No logs, no referrer, no caching.** Addresses carry tokens, so the games server logs nothing, and its answers say not to send referrers or cache.
+- **Files stay inside the game.** Every path is checked to stay inside the game's folder, and symlinks pointing out are refused.
+
+## Development
+
+```bash
+pip install --target .deps .
+PYTHONPATH=.deps python3 -m unittest discover -s tests
+ruff check . && ruff format --check .
+```
+
+The unit tests use tiny fake games (`tests/helpers.py`). A browser test with the real MV engine is in [`tests/e2e`](tests/e2e/README.md); run it by hand after changing the games server or the save script.

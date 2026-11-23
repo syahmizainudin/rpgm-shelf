@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Games</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --line: #e3e6eb;
+    --accent: #2f6fed; --accent-text: #fff; --ok: #16794c; --warn: #a15c00; --bad: #c0362c;
+    --chip: #eef1f5; --hover: #f1f4f9; --shadow: 0 10px 30px rgba(16,24,40,.18);
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1a1f27; --text: #e6e9ef; --muted: #98a2b3; --line: #2a313c;
+      --accent: #5b8cff; --accent-text: #0b1020; --ok: #4cc38a; --warn: #f0a742; --bad: #ff6b5e;
+      --chip: #232a35; --hover: #222833; --shadow: 0 10px 30px rgba(0,0,0,.5);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  [hidden] { display: none !important; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0 8px 0 0; }
+  input[type=text], input[type=search] { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
+  #q { flex: 1; min-width: 180px; }
+  button { border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 6px 12px; border-radius: 8px; cursor: pointer; font: inherit; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button.small { padding: 3px 10px; font-size: 13px; }
+  button.link { border: none; background: none; color: var(--accent); padding: 2px 4px; }
+  button:hover { filter: brightness(0.96); }
+  button:disabled { opacity: .55; cursor: default; }
+  .note { color: var(--muted); font-size: 13px; }
+  .msg { min-height: 1.2em; margin-top: 8px; color: var(--muted); }
+  .msg.err { color: var(--bad); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: pointer; display: flex; flex-direction: column; padding: 0; text-align: left; }
+  .card:hover { box-shadow: var(--shadow); filter: none; }
+  .cover { aspect-ratio: 4 / 3; width: 100%; object-fit: cover; display: block; background: var(--chip); }
+  .ph { aspect-ratio: 4 / 3; display: grid; place-items: center; background: var(--chip); color: var(--muted); font-size: 34px; font-weight: 700; }
+  .card .body { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .title { font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { background: var(--chip); border-radius: 999px; padding: 1px 9px; font-size: 12px; color: var(--muted); }
+  .chip.warn { color: var(--warn); }
+  .empty { color: var(--muted); text-align: center; padding: 40px 16px; }
+  dialog { border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--panel); color: var(--text); width: min(560px, calc(100vw - 32px)); box-shadow: var(--shadow); }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  .dlg-head, .dlg-foot { padding: 12px 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .dlg-head { border-bottom: 1px solid var(--line); }
+  .dlg-foot { border-top: 1px solid var(--line); justify-content: space-between; }
+  .dlg-body { padding: 12px 16px; }
+  .dlg-body .cover, .dlg-body .ph { border-radius: 8px; margin-bottom: 10px; max-height: 220px; }
+  .dlg-body .ph { aspect-ratio: auto; height: 220px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; word-break: break-all; }
+  .warnbox { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--chip); color: var(--warn); }
+  ul.roots { list-style: none; padding: 0; margin: 0 0 10px; }
+  ul.roots li { display: flex; justify-content: space-between; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+  .mono { font: 13px ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+  .field { display: flex; gap: 8px; }
+  .field input { flex: 1; min-width: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Games</h1>
+    <input type="search" id="q" placeholder="Search games…" aria-label="Search games">
+    <button id="foldersBtn" hidden>Folders</button>
+  </header>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" hidden></div>
+  <div class="msg" id="msg"></div>
+</div>
+
+<dialog id="gameDlg" aria-labelledby="gTitle">
+  <div class="dlg-head"><strong id="gTitle" style="flex:1"></strong><button type="button" class="link" id="gClose">Close</button></div>
+  <div class="dlg-body">
+    <div id="gCover"></div>
+    <dl id="gFacts"></dl>
+    <div class="warnbox" id="gWarn" hidden></div>
+    <div class="msg" id="gMsg"></div>
+  </div>
+  <div class="dlg-foot"><span class="note">Opens in a new tab. Your saves are kept on this computer's server.</span><button class="primary" id="gPlay">Play</button></div>
+</dialog>
+
+<dialog id="rootsDlg" aria-labelledby="rTitle">
+  <div class="dlg-head"><strong id="rTitle" style="flex:1">Game folders</strong><button type="button" class="link" id="rClose">Close</button></div>
+  <div class="dlg-body">
+    <p class="note">Folders holding RPG Maker MV or MZ games, each game in its own folder (with <span class="mono">index.html</span> and <span class="mono">data/System.json</span>, or a <span class="mono">www</span> folder holding them). Games are only read, never changed.</p>
+    <ul class="roots" id="roots"></ul>
+    <form class="field" id="rootForm"><input type="text" id="rootPath" class="mono" placeholder="/mnt/d/Games" aria-label="Folder"><button class="primary">Add folder</button></form>
+    <div class="msg" id="rMsg"></div>
+  </div>
+  <div class="dlg-foot"><span class="note">Removing a folder keeps its games' saves.</span><button id="rScan">Rescan all</button></div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function say(el, text, err) { el.textContent = text; el.className = "msg" + (err ? " err" : ""); }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (r.status === 401 && window.top !== window) { window.top.location.href = "/login"; throw new Error("signed out"); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+
+let st = { games: [], games_roots: [], games_can: {} }, open = null, drawn = "";
+const ENGINE = { mv: "MV", mz: "MZ" };
+function placeholder(g) { return `<div class="ph" aria-hidden="true">${esc((g.title || "?").trim().charAt(0).toUpperCase())}</div>`; }
+function coverHTML(g) {
+  return g.has_cover ? `<img class="cover" alt="" loading="lazy" data-id="${g.id}" src="/api/games/cover?id=${g.id}&v=${g.updated_at}">` : placeholder(g);
+}
+// A cover that won't load (missing, or not a picture) becomes the letter tile.
+document.addEventListener("error", e => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.classList.contains("cover")) return;
+  const g = st.games.find(x => x.id === +img.dataset.id);
+  img.outerHTML = placeholder(g || { title: "?" });
+}, true);
+function render() {
+  const words = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = st.games.filter(g => words.every(w => g.title.toLowerCase().includes(w)));
+  const key = JSON.stringify([list, st.games_can]);
+  $("foldersBtn").hidden = !st.games_can.manage;
+  if (key === drawn) return;
+  drawn = key;
+  $("grid").innerHTML = list.map(g => `<button class="card" data-id="${g.id}">${coverHTML(g)}<div class="body">
+    <span class="title">${esc(g.title)}</span><span class="chips"><span class="chip">${ENGINE[g.engine] || esc(g.engine)}</span>
+    ${g.saves ? `<span class="chip">${g.saves} save${g.saves > 1 ? "s" : ""}</span>` : ""}
+    ${!g.playable ? '<span class="chip warn">not playable yet</span>' : g.nwjs ? '<span class="chip warn">may not run in a browser</span>' : ""}</span></div></button>`).join("");
+  $("empty").hidden = list.length > 0;
+  $("empty").textContent = !st.games_can.play ? "You don't have access to the games."
+    : st.games.length ? "No games match." : st.games_can.manage ? "No games yet. Click Folders to add a folder of games." : "No games yet.";
+}
+async function refresh() {
+  try { st = await api("/api/state"); render(); renderRoots(); }
+  catch (e) { say($("msg"), "Lost connection to the server: " + e.message, true); }
+}
+$("q").oninput = render;
+
+$("grid").onclick = e => {
+  const c = e.target.closest(".card");
+  if (!c) return;
+  open = st.games.find(g => g.id === +c.dataset.id);
+  if (!open) return;
+  $("gTitle").textContent = open.title;
+  $("gCover").innerHTML = coverHTML(open);
+  $("gFacts").innerHTML = `<dt>Engine</dt><dd>RPG Maker ${ENGINE[open.engine] || esc(open.engine)}</dd>` +
+    (open.version ? `<dt>Version</dt><dd>${esc(open.version)}</dd>` : "") +
+    `<dt>Your saves</dt><dd>${open.saves || "none yet"}</dd>` +
+    (open.folder ? `<dt>Folder</dt><dd class="mono">${esc(open.folder)}</dd>` : "");
+  const warn = !open.playable ? "MZ games can't be played here yet: only MV. MZ support comes later."
+    : open.nwjs ? "This game's plugins use features of the desktop player (NW.js). It may not work in a browser." : "";
+  $("gWarn").hidden = !warn; $("gWarn").textContent = warn;
+  $("gPlay").disabled = !open.playable;
+  say($("gMsg"), "");
+  $("gameDlg").showModal();
+};
+$("gClose").onclick = () => $("gameDlg").close();
+$("gPlay").onclick = async () => {
+  if (!open) return;
+  // Open the tab first (in the click), then point it at the game once the server has a token.
+  const tab = window.open("about:blank", "_blank");
+  try {
+    const p = await api("/api/games/play", { id: open.id });
+    // The other loopback name, so the game's origin doesn't share this page's cookies.
+    const host = location.hostname === "127.0.0.1" ? "localhost" : location.hostname === "localhost" ? "127.0.0.1" : location.hostname;
+    const url = `http://${host}:${p.port}${p.path}`;
+    if (tab) { tab.opener = null; tab.location.href = url; } else location.href = url;
+    $("gameDlg").close();
+  } catch (e) { if (tab) tab.close(); say($("gMsg"), e.message, true); }
+};
+
+/* folders */
+let rootsKey = "";
+function renderRoots() {
+  const key = JSON.stringify(st.games_roots);
+  if (key === rootsKey) return;
+  rootsKey = key;
+  $("roots").innerHTML = st.games_roots.map(r => `<li><span><span class="mono">${esc(r.path)}</span><br><span class="note">${r.games} game(s)</span></span>
+    <button class="small" data-rm="${r.id}">Remove</button></li>`).join("") || `<li class="note">No folders yet.</li>`;
+}
+$("foldersBtn").onclick = () => { say($("rMsg"), ""); $("rootsDlg").showModal(); };
+$("rClose").onclick = () => $("rootsDlg").close();
+$("rootForm").onsubmit = async e => {
+  e.preventDefault();
+  const path = $("rootPath").value.trim();
+  if (!path) return say($("rMsg"), "Enter a folder.", true);
+  say($("rMsg"), "Adding and scanning…");
+  try { const r = await api("/api/games/add-root", { path }); $("rootPath").value = ""; say($("rMsg"), `Added ${r.path}: ${r.games} game(s).`); refresh(); }
+  catch (err) { say($("rMsg"), err.message, true); }
+};
+$("roots").onclick = async e => {
+  const b = e.target.closest("[data-rm]");
+  if (!b || !confirm("Remove this folder from the library? Its games' saves are kept.")) return;
+  try { await api("/api/games/remove-root", { id: +b.dataset.rm }); say($("rMsg"), "Removed."); refresh(); }
+  catch (err) { say($("rMsg"), err.message, true); }
+};
+$("rScan").onclick = async () => {
+  say($("rMsg"), "Scanning…");
+  try { const c = await api("/api/games/scan", {}); say($("rMsg"), `${c.added} added, ${c.updated} updated, ${c.missing} missing.`); refresh(); }
+  catch (err) { say($("rMsg"), err.message, true); }
+};
+
+refresh();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]")) refresh(); }, 15000);
+</script>
+</body>
+</html>

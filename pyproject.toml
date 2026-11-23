@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rpgm-shelf"
+dynamic = ["version"]
+description = "A library and browser player for RPG Maker MV games, with saves kept on the server per user"
+readme = "README.md"
+requires-python = ">=3.10"
+# cbz-webp provides the library page's guarded server, natural sorting and path handling.
+dependencies = ["cbz-webp @ git+https://github.com/syahmizainudin/cbz-webp@v0.5.1"]
+
+[project.scripts]
+rpgm-shelf = "rpgmshelf.cli:main"
+
+[tool.setuptools]
+packages = ["rpgmshelf"]
+
+[tool.setuptools.package-data]
+rpgmshelf = ["ui.html", "shim_mv.js"]
+
+[tool.setuptools.dynamic]
+version = { attr = "rpgmshelf.__version__" }
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "BLE", "UP", "RUF"]
+ignore = [
+  "RUF001",  # ambiguous unicode in strings: the "…" in messages is intended
+]
+
+[tool.ruff.lint.per-file-ignores]
+"rpgmshelf/library.py" = ["E501"]  # SQL reads better unwrapped
