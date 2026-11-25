@@ -19,6 +19,12 @@ INDEX = b"""<!DOCTYPE html>
 <script type="text/javascript" src="js/main.js"></script>
 </body></html>
 """
+INDEX_MZ = b"""<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Game</title></head>
+<body style="background-color: black">
+<script type="text/javascript" src="js/main.js"></script>
+</body></html>
+"""
 
 
 def encrypt(data: bytes, key_hex: str = KEY) -> bytes:
@@ -44,7 +50,7 @@ def make_game(
     root = folder / "www" if www else folder
     (root / "js" / "plugins").mkdir(parents=True, exist_ok=True)
     (root / "data").mkdir(exist_ok=True)
-    (root / "index.html").write_bytes(INDEX)
+    (root / "index.html").write_bytes(INDEX_MZ if engine == "mz" else INDEX)  # MZ's main.js loads the engine
     core = "rmmz_core.js" if engine == "mz" else "rpg_core.js"
     (root / "js" / core).write_text("// engine")
     (root / "js" / "main.js").write_text("// main")

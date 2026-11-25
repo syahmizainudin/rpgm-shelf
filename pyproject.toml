@@ -18,7 +18,7 @@ rpgm-shelf = "rpgmshelf.cli:main"
 packages = ["rpgmshelf"]
 
 [tool.setuptools.package-data]
-rpgmshelf = ["ui.html", "shim_mv.js"]
+rpgmshelf = ["ui.html", "shim_mv.js", "shim_mz.js"]
 
 [tool.setuptools.dynamic]
 version = { attr = "rpgmshelf.__version__" }

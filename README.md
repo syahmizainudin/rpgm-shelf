@@ -1,8 +1,8 @@
 # rpgm-shelf
 
-A library and browser player for RPG Maker MV games. Point it at a folder of games, browse them by title screen, and play in the browser. Saves are kept on the server for each user, so they follow you to any browser.
+A library and browser player for RPG Maker MV and MZ games. Point it at a folder of games, browse them by title screen, and play in the browser. Saves are kept on the server for each user, so they follow you to any browser.
 
-- **MV games play.** MZ games are listed but can't be played yet: MZ saves differently and needs its own support, which waits for a real MZ game to test with.
+- **MV and MZ games play.** Each engine gets its own save script, so saves go to the server instead of the browser's storage.
 - **Games run on their own server.** A game is JavaScript written by someone else. It runs on a second port, never on the library page, so it can't use the page's sign-in or call its API. See [How games are kept apart](#how-games-are-kept-apart).
 - **Game folders are only read.** Nothing is written into a game's folder. Saves live in rpgm-shelf's database.
 
@@ -53,7 +53,7 @@ Click a game, then **Play**. It opens in a new tab on the games server. Saving i
 - **A second port.** The library page and its API are on one port, and games on another. Browsers treat them as different sites, so a game can't call the page's API or read its answers.
 - **Separate cookies.** Browsers send a host's cookies to every port of it. The games server never reads cookies, and the page opens games under the other loopback name (`localhost` when you use `127.0.0.1`, and the other way round), so the two don't even share cookies. That second part only helps on this computer: with one shared host name (such as through Tailscale) the cookies are shared, and the first part is what protects you.
 - **Play tokens.** Opening a game makes a random token for you and that game. The game's address carries it, and it reaches only that game's files and your saves for it.
-- **A strict content policy.** A game may load only from the games server. `'unsafe-eval'` is allowed because MV's graphics library builds code at run time and doesn't draw without it.
+- **A strict content policy.** A game may load only from the games server. `'unsafe-eval'` is allowed because the engines' graphics library builds code at run time and doesn't draw without it.
 - **No logs, no referrer, no caching.** Addresses carry tokens, so the games server logs nothing, and its answers say not to send referrers or cache.
 - **Files stay inside the game.** Every path is checked to stay inside the game's folder, and symlinks pointing out are refused.
 
@@ -65,4 +65,4 @@ PYTHONPATH=.deps python3 -m unittest discover -s tests
 ruff check . && ruff format --check .
 ```
 
-The unit tests use tiny fake games (`tests/helpers.py`). A browser test with the real MV engine is in [`tests/e2e`](tests/e2e/README.md); run it by hand after changing the games server or the save script.
+The unit tests use tiny fake games (`tests/helpers.py`). A browser test with the real MV and MZ engines is in [`tests/e2e`](tests/e2e/README.md); run it by hand after changing the games server or the save script.

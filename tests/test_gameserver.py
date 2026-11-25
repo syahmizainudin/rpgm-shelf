@@ -63,8 +63,29 @@ class FileTests(Base):
         self.assertLess(body.index(b"rpg_core.js"), body.index(b"__rpgm/shim.js"))
         self.assertEqual(self.req("GET", f"/play/{t}/index.html")[2], body)
         status, headers, shim = self.req("GET", f"/play/{t}/__rpgm/shim.js")
-        self.assertIn(b"StorageManager.save", shim)
+        self.assertIn(b"StorageManager.save = ", shim)
+        self.assertNotIn(b"saveZip", shim)
         self.assertTrue(headers["Content-Type"].startswith("text/javascript"))
+
+    def test_mz_gets_the_mz_shim(self):
+        t = self.token(game="Z")
+        status, _, body = self.req("GET", f"/play/{t}/")
+        self.assertEqual(status, 200)
+        self.assertIn(
+            b'<script src="__rpgm/shim.js"></script><script type="text/javascript" src="js/main.js">', body
+        )
+        shim = self.req("GET", f"/play/{t}/__rpgm/shim.js")[2]
+        self.assertIn(b"StorageManager.saveZip = ", shim)
+        self.assertNotIn(b"StorageManager.save = ", shim)
+
+    def test_mz_save_ids(self):
+        t = self.token(game="Z")
+        url = f"/play/{t}/__rpgm/save"
+        for i in (-1, 0, 1, 21):  # config, global, file0 (autosave), file20
+            self.assertEqual(self.req("POST", url, {"id": i, "data": "eJw="})[0], 200, i)
+        self.assertEqual(
+            set(json.loads(self.req("GET", f"/play/{t}/__rpgm/saves")[2])), {"-1", "0", "1", "21"}
+        )
 
     def test_headers_on_every_answer(self):
         t = self.token()
@@ -155,9 +176,8 @@ class TokenTests(Base):
             time.sleep(0.1)
             self.assertEqual(tokens.check(t), (1, 2))
 
-    def test_mz_and_missing_games_cant_be_played(self):
-        with self.assertRaisesRegex(ValueError, "only MV"):
-            self.games.play(1, self.ids["Z"])
+    def test_missing_games_cant_be_played(self):
+        self.assertTrue(self.games.play(1, self.ids["Z"])["token"])  # MZ plays
         with self.assertRaises(KeyError):
             self.games.play(1, 999)
 

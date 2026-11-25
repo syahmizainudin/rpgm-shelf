@@ -1,6 +1,10 @@
-"""Build a tiny RPG Maker MV game from the MIT corescript and generated data/images.
+"""Build a tiny RPG Maker MV or MZ game from the engine's scripts and generated data/images.
 
-usage: python3 -P make_game.py <corescript src dir> <out dir> <ttf font>
+usage: python3 -P make_game.py <corescript src dir> <out dir> <ttf font>         (MV)
+       python3 -P make_game.py --mz <MZ js folder> <out dir> <ttf font>           (MZ)
+
+MV: the MIT-licensed rpgtkoolmv/corescript repo (its source layout). MZ: a folder laid out like an
+MZ game's ``js/`` (``main.js``, ``rmmz_*.js``, ``libs/``); see the README. The engine is only read.
 """
 
 import json
@@ -10,23 +14,50 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-src, out, font = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+args = sys.argv[1:]
+mz = args[:1] == ["--mz"]
+if mz:
+    args = args[1:]
+src, out, font = Path(args[0]), Path(args[1]), Path(args[2])
 if out.exists():
     shutil.rmtree(out)
 (out / "js" / "libs").mkdir(parents=True)
 
-# engine: concatenate like concat.js does
-for name in ("rpg_core", "rpg_managers", "rpg_objects", "rpg_scenes", "rpg_sprites", "rpg_windows"):
-    parts = json.loads((src / f"{name}.json").read_text())
-    (out / "js" / f"{name}.js").write_text("\n".join((src / p).read_text() for p in parts))
-for lib in (src / "js" / "libs").iterdir():
-    shutil.copy(lib, out / "js" / "libs" / lib.name)
-shutil.copy(src / "js" / "main.js", out / "js" / "main.js")
-(out / "js" / "plugins.js").write_text("var $plugins = [];\n")
-shutil.copy(src / "template" / "index.html", out / "index.html")
-(out / "fonts").mkdir()
-shutil.copy(src / "template" / "fonts" / "gamefont.css", out / "fonts" / "gamefont.css")
-shutil.copy(font, out / "fonts" / "mplus-1m-regular.ttf")
+if mz:
+    # engine: already built, copied as it is in an MZ game's js/ folder
+    for name in (
+        "main",
+        "rmmz_core",
+        "rmmz_managers",
+        "rmmz_objects",
+        "rmmz_scenes",
+        "rmmz_sprites",
+        "rmmz_windows",
+    ):
+        shutil.copy(src / f"{name}.js", out / "js" / f"{name}.js")
+    for lib in (src / "libs").iterdir():
+        shutil.copy(lib, out / "js" / "libs" / lib.name)
+    (out / "js" / "plugins.js").write_text("var $plugins = [];\n")
+    (out / "index.html").write_text(
+        '<!DOCTYPE html>\n<html><head><meta charset="UTF-8"><title>Fixture Quest MZ</title></head>\n'
+        '<body style="background-color: black">\n'
+        '<script type="text/javascript" src="js/main.js"></script>\n</body></html>\n'
+    )
+    (out / "fonts").mkdir()
+    shutil.copy(font, out / "fonts" / "mainfont.ttf")
+else:
+    # engine: concatenate like concat.js does
+    for name in ("rpg_core", "rpg_managers", "rpg_objects", "rpg_scenes", "rpg_sprites", "rpg_windows"):
+        parts = json.loads((src / f"{name}.json").read_text())
+        (out / "js" / f"{name}.js").write_text("\n".join((src / p).read_text() for p in parts))
+    for lib in (src / "js" / "libs").iterdir():
+        shutil.copy(lib, out / "js" / "libs" / lib.name)
+    shutil.copy(src / "js" / "main.js", out / "js" / "main.js")
+    (out / "js" / "plugins.js").write_text("var $plugins = [];\n")
+    shutil.copy(src / "template" / "index.html", out / "index.html")
+    (out / "fonts").mkdir()
+    shutil.copy(src / "template" / "fonts" / "gamefont.css", out / "fonts" / "gamefont.css")
+    shutil.copy(font, out / "fonts" / "mplus-1m-regular.ttf")
 
 
 def img(rel, size, color, grid=None):
@@ -60,8 +91,10 @@ for n in (
     "Weapons2",
     "Weapons3",
     "ButtonSet",
+    "GameOver",  # MZ stops on an image it can't load; MV only logs it
 ):
     img(f"system/{n}.png", (96, 96), (0, 0, 0, 0))
+img("system/ButtonSet.png", (528, 96), (0, 0, 0, 0))  # MZ wants 11 blocks of 48 px across
 img("titles1/Title.png", (816, 624), (40, 90, 60, 255), grid=48)
 img("characters/Actor1.png", (576, 384), (200, 60, 60, 255), grid=24)
 img("tilesets/B.png", (768, 768), (90, 70, 40, 255), grid=48)
@@ -313,6 +346,28 @@ data = {
         "events": [None],
     },
 }
+if mz:  # what MZ reads on top of MV's System.json
+    system.update(
+        gameTitle="Fixture Quest MZ",
+        advanced={
+            "gameId": 12345678,
+            "screenWidth": 816,
+            "screenHeight": 624,
+            "uiAreaWidth": 816,
+            "uiAreaHeight": 624,
+            "windowOpacity": 192,
+            "screenScale": 1,
+            "numberFontFilename": "mainfont.ttf",
+            "mainFontFilename": "mainfont.ttf",
+            "fallbackFonts": "sans-serif",
+            "fontSize": 26,
+        },
+        battleSystem=0,
+        itemCategories=[True, True, True, True],
+        optAutosave=False,  # so save slot 1 is the first in the list, as in MV
+        optKeyItemsNumber=False,
+        titleCommandWindow={"background": 0, "offsetX": 0, "offsetY": 0},
+    )
 (out / "data").mkdir()
 for name, value in data.items():
     (out / "data" / f"{name}.json").write_text(json.dumps(value))

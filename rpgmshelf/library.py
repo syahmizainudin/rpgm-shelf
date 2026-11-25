@@ -26,7 +26,10 @@ PLUGIN_READ_MAX = 2 * 1024 * 1024  # bytes of one plugin file searched for NW.js
 NWJS_ONLY = re.compile(rb"\brequire\s*\(|\bnw\.gui\b|\bprocess\.(?:env|platform|argv|execPath|mainModule)\b")
 SAVE_MAX = 8 * 1024 * 1024  # characters in one save file (MV saves are compressed text)
 SAVES_MAX = 200  # save files per user and game
-SAVE_IDS = range(-1, 1000)  # MV: -1 config, 0 global info, 1.. save slots
+# MV: -1 config, 0 global info, 1.. save slots. MZ (shim_mz.js): -1 "config", 0 "global",
+# N + 1 for "fileN" ("file0" is MZ's autosave).
+SAVE_IDS = range(-1, 1000)
+PLAYABLE = ("mv", "mz")  # engines with a save script (shim_<engine>.js)
 ENCRYPTED_HEADER = bytes.fromhex("5250474d560000000003010000000000")  # corescript Decrypter
 
 MIGRATIONS = [
@@ -282,7 +285,7 @@ class Library:
             "folder": row["folder"],
             "has_cover": bool(row["cover"]),
             "nwjs": bool(row["nwjs"]),
-            "playable": row["engine"] == "mv",  # MZ saves need their own shim: later
+            "playable": row["engine"] in PLAYABLE,
             "updated_at": row["updated_at"],
         }
 

@@ -38,7 +38,7 @@ class ScanTests(Base):
         g = self.by_title()
         self.assertEqual(set(g), {"Plain One", "Deployed One", "Deep One", "Modern One"})
         self.assertEqual((g["Plain One"]["engine"], g["Plain One"]["playable"]), ("mv", True))
-        self.assertEqual((g["Modern One"]["engine"], g["Modern One"]["playable"]), ("mz", False))
+        self.assertEqual((g["Modern One"]["engine"], g["Modern One"]["playable"]), ("mz", True))
         self.assertEqual(g["Plain One"]["version"], "1.2.0")
         deployed = self.lib.game(g["Deployed One"]["id"])
         self.assertEqual(Path(deployed["path"]), (self.games_dir / "Deployed" / "www").resolve())

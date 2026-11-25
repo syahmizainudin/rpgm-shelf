@@ -4,13 +4,13 @@ Instructions for coding agents working in this repository. Read `README.md` for 
 
 ## What this repo is
 
-A library and browser player for RPG Maker MV games, with saves on the server per user. A public tool; harbor (private) mounts it as a Games tab, as it does cbz-shelf.
+A library and browser player for RPG Maker MV and MZ games, with saves on the server per user. A public tool; harbor (private) mounts it as a Games tab, as it does cbz-shelf.
 
 | Path | What it is |
 |---|---|
 | `rpgmshelf/library.py` | `Library`: folders (`roots`), the games found in them, saves per `(user, game, save id)`. Scanning, covers (decrypting encrypted title images), the NW.js flag. SQLite, migrations in `MIGRATIONS` |
 | `rpgmshelf/gameserver.py` | `GameServer`: the games' own read-only HTTP server on a second port. `Tokens` (play tokens), file serving, the save endpoints, headers |
-| `rpgmshelf/shim_mv.js` | Loaded before a game's `js/main.js`: MV's `StorageManager` reads and writes saves on the server |
+| `rpgmshelf/shim_mv.js`, `shim_mz.js` | The save script for the game's engine, loaded before its `js/main.js`: `StorageManager` reads and writes saves on the server. MV's is synchronous (saves fetched at boot, `Scene_Boot` waits); MZ's is promise-based (`updateForageKeys` fetches them) and its engine is loaded by `main.js`, so `shim_mz.js` patches when `rmmz_managers.js` has run. MZ save names map to ids next to `SAVE_IDS` in `library.py` |
 | `rpgmshelf/web.py` | `GamesAPI` at `/api/games/` on cbz-webp's console server, and `serve_games` |
 | `rpgmshelf/ui.html` | The library page: grid, search, game dialog with Play, folders. One file, no CDN |
 | `rpgmshelf/cli.py` | `rpgm-shelf ui`, `add`, `scan`, `roots`, `list` |
@@ -31,7 +31,7 @@ These rules are the reason the tool is shaped as it is. Don't weaken one without
 - **Nothing is logged** by the games server (`log_message`, `log_error`, `handle_error`): paths carry tokens. `test_nothing_is_logged` checks it.
 - **Save POSTs**: JSON only, `Origin` (when sent) must be the games server itself, size capped (`POST_MAX`, and `SAVE_MAX` / `SAVES_MAX` in the library). The body is read before the token is checked so a keep-alive connection stays in step; that lets a local client make the server read up to `POST_MAX` per request, which is accepted on a loopback-only server.
 - **`frame_ancestors`** is a constructor argument: `'none'` standalone (games open in their own tab); a host that frames the player passes its page origin.
-- A plugin that replaces `StorageManager` itself runs after the shim and wins. That's accepted: the game then saves in the browser, not on the server.
+- A plugin that replaces `StorageManager` itself runs after the shim and wins (`shim_mz.js` patches before `main.js` loads plugins). That's accepted: the game then saves in the browser, not on the server.
 
 ## Never change the user's games
 

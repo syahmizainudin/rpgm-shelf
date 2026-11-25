@@ -4,6 +4,11 @@ Each release has a `## <version>` section. The release pipeline publishes that s
 
 ## Unreleased
 
+## 0.2.0
+
+- **RPG Maker MZ games play**, with saves on the server like MV's (`shim_mz.js`). MZ keeps its saves in the browser's IndexedDB; here they go to the server instead, and a save the server refuses shows the game's own "save failed". Checked with the real MZ 1.1.0 engine through `tests/e2e`, which now builds an MZ game too (`make_game.py --mz`).
+- The games server sends `.wasm` as `application/wasm` (MZ's effekseer).
+
 ## 0.1.1
 
 - Opened from another device, **Play** says games can only be played on the computer running the server (the games server listens on 127.0.0.1 only), instead of opening an address that doesn't answer.

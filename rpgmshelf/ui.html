@@ -156,7 +156,7 @@ $("grid").onclick = e => {
     (open.version ? `<dt>Version</dt><dd>${esc(open.version)}</dd>` : "") +
     `<dt>Your saves</dt><dd>${open.saves || "none yet"}</dd>` +
     (open.folder ? `<dt>Folder</dt><dd class="mono">${esc(open.folder)}</dd>` : "");
-  const warn = !open.playable ? "MZ games can't be played here yet: only MV. MZ support comes later."
+  const warn = !open.playable ? "Only RPG Maker MV and MZ games can be played here."
     : open.nwjs ? "This game's plugins use features of the desktop player (NW.js). It may not work in a browser." : "";
   $("gWarn").hidden = !warn; $("gWarn").textContent = warn;
   $("gPlay").disabled = !open.playable;

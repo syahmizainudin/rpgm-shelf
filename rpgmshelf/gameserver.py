@@ -14,7 +14,8 @@ call the library's or a host's APIs as the signed-in user). It runs here, on its
 * Every answer: a CSP that keeps the game on this origin, ``Referrer-Policy: no-referrer`` and
   ``Cache-Control: no-store`` (the token is in the URL). Nothing is logged: paths carry tokens.
 * Saves: ``GET …/__rpgm/saves``, ``POST …/__rpgm/save`` ``{id, data}`` and ``…/__rpgm/remove``
-  ``{id}``, JSON only, from this origin only. ``shim_mv.js`` is put before the game's ``main.js``.
+  ``{id}``, JSON only, from this origin only. The save script for the game's engine
+  (``shim_mv.js`` or ``shim_mz.js``) is put before the game's ``main.js``.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-SHIM_MV = (Path(__file__).parent / "shim_mv.js").read_bytes()
+SHIMS = {engine: (Path(__file__).parent / f"shim_{engine}.js").read_bytes() for engine in ("mv", "mz")}
 TOKEN_TTL = 12 * 3600  # seconds a play token lasts without use
 TOKENS_MAX = 1000
 POST_MAX = 10 * 1024 * 1024
@@ -58,6 +59,7 @@ TYPES = {
     ".woff": "font/woff",
     ".woff2": "font/woff2",
     ".txt": "text/plain; charset=utf-8",
+    ".wasm": "application/wasm",  # MZ's effekseer.wasm
 }
 
 
@@ -197,7 +199,7 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
             except KeyError:
                 self._error(HTTPStatus.NOT_FOUND, "that game is gone from the library")
                 return None
-            return who[0], who[1], Path(game["path"]), unquote(parts[3])
+            return who[0], who[1], game, unquote(parts[3])
 
         # ---------------------------------------------------------------- GET
         def do_HEAD(self) -> None:
@@ -207,12 +209,15 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
             t = self._target()
             if t is None:
                 return
-            user, game_id, root, rel = t
+            user, game_id, game, rel = t
             if rel == "__rpgm/saves":
                 return self._json(library.saves(user, game_id))
             if rel == "__rpgm/shim.js":
-                return self._send(200, SHIM_MV, TYPES[".js"])
-            self._file(root, rel or "index.html")
+                shim = SHIMS.get(game["engine"])
+                if shim is None:
+                    return self._error(HTTPStatus.NOT_FOUND, "not found")
+                return self._send(200, shim, TYPES[".js"])
+            self._file(Path(game["path"]), rel or "index.html")
 
         def _file(self, root: Path, rel: str) -> None:
             root = root.resolve()
@@ -275,7 +280,7 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
             t = self._target()
             if t is None:
                 return
-            user, game_id, _root, rel = t
+            user, game_id, _game, rel = t
             try:
                 body = json.loads(raw or b"{}")
                 if not isinstance(body, dict):
@@ -345,6 +350,6 @@ class GameServer:
         """A token for one user and game, and the path to open on this server."""
         game = self.library.game(game_id)  # KeyError when it isn't there
         if not game["playable"]:
-            raise ValueError("MZ games can't be played here yet: only MV")
+            raise ValueError("only RPG Maker MV and MZ games can be played")
         token = self.tokens.mint(user_id, game_id)
         return {"token": token, "port": self.port, "path": f"/play/{token}/"}

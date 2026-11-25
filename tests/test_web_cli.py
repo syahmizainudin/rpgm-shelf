@@ -62,7 +62,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((status, play["port"]), (200, self.games.port))
         self.assertEqual(self.games.tokens.check(play["token"]), (0, a["id"]))  # standalone: user 0
         self.assertEqual(play["path"], f"/play/{play['token']}/")
-        self.assertEqual(self.req("POST", "/api/games/play", {"id": z["id"]})[0], 400)
+        self.assertEqual(self.req("POST", "/api/games/play", {"id": z["id"]})[0], 200)  # MZ plays too
         self.assertEqual(self.req("POST", "/api/games/play", {"id": 999})[0], 404)
         self.assertEqual(self.req("POST", "/api/games/scan", {})[1]["updated"], 2)
         self.assertEqual(self.req("POST", "/api/games/remove-root", {"id": root["id"]})[0], 200)
