@@ -244,6 +244,9 @@ class PlayTimeTests(Base):
             self.assertEqual(tokens.credit(t, 3600), 1)  # straight after: nothing more
             self.assertEqual(tokens.credit(t, -50), 0)
             self.assertEqual(tokens.credit("nope", 60), 0)
+            self.assertEqual(tokens.credit(t, float("-inf")), 0)
+            clock[0] += 5
+            self.assertEqual(tokens.credit(t, float("inf")), 6)  # JSON's 1e999: capped, not a crash
             for bad in ("60", None, True, float("nan")):
                 with self.assertRaises(ValueError):
                     tokens.credit(t, bad)

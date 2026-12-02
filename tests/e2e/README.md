@@ -35,6 +35,6 @@ Run it once per engine, each with its own folder (`"$W/games"`, `"$W/mz"`) and a
 
 ## Expected result (MV 2026-11-23, MZ 1.1.0 2026-11-25)
 
-`webgl: true`, `pos` and `loadedPos` both `[11, 8]`, `notice: null`, `continueEnabled: true`, `cookies: ""`, and `gameReadsLibrary` starting with `blocked`. `serverSaves`: MV `["0", "1"]` (global info, slot 1); MZ `["0", "2"]` (`global`, `file1`: MZ's `fileN` is id N + 1). `browserStore`: MV `"none (MV)"`, MZ `"empty"`. `walked` is wherever the key presses got to. A few 404s (images the generated game doesn't include) and `CanvasTextAlign` warnings are expected.
+`webgl: true`, `pos` and `loadedPos` both `[11, 8]`, `notice: null`, `continueEnabled: true`, `cookies: ""`, and `gameReadsLibrary` starting with `blocked`. `serverSaves`: MV `["0", "1"]` (global info, slot 1); MZ `["0", "2"]` (`global`, `file1`: MZ's `fileN` is id N + 1). `browserStore`: MV `"none (MV)"`, MZ `"empty"`. `walked` is wherever the key presses got to. Afterwards `/api/state` shows the game with `last_played_at` set and `play_seconds` above 0 (`clock.js` reports when the page is hidden or closed). A few 404s (images the generated game doesn't include) and `CanvasTextAlign` warnings are expected.
 
 Without `'unsafe-eval'` in the games server's CSP, `webgl` is `null` and the engine has no renderer: PIXI builds its WebGL code with `new Function`.

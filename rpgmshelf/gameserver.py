@@ -115,7 +115,7 @@ class Tokens:
             if last is None or token not in self._tokens:
                 return 0
             self._reported[token] = now
-            return max(0, min(int(seconds), int(now - last + 1)))
+            return int(max(0, min(seconds, now - last + 1)))  # clamp as floats: inf is a number too
 
     def check(self, token: str) -> tuple[int, int] | None:
         """(user, game) for a live token, and its life extended; None otherwise."""
