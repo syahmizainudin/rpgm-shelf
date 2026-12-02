@@ -9,7 +9,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from helpers import PNG, make_game
+from helpers import PNG, make_game, zip_game
 
 from rpgmshelf import cli
 from rpgmshelf.gameserver import GameServer
@@ -93,6 +93,20 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(api_guest.post("play", {"id": gid})[0], 401)
         self.assertEqual(api.post("nope", {})[0], 404)
 
+    def test_unpack(self):
+        root = self.lib.add_root(str(self.dir / "Games"))["id"]
+        make_game(self.dir / "src" / "Q", title="Q")
+        z = zip_game(self.dir / "src" / "Q", self.dir / "Q.zip")
+        status, g = self.req("POST", "/api/games/unpack", {"path": str(z), "root": root})
+        self.assertEqual((status, g["title"], g["folder"]), (200, "Q", str(self.dir / "Games" / "Q")), g)
+        status, err = self.req("POST", "/api/games/unpack", {"path": str(z), "root": 999})
+        self.assertEqual((status, err), (404, {"error": "no such folder"}))
+        self.assertEqual(
+            self.req("POST", "/api/games/unpack", {"path": str(self.dir / "x.zip"), "root": root})[0], 400
+        )
+        api = GamesAPI(self.lib, self.games, user_of=lambda: 7, can=lambda p: p == "games.play")
+        self.assertEqual(api.post("unpack", {"path": str(z), "root": root})[0], 403)
+
     def test_favourites_and_tags(self):
         self.lib.add_root(str(self.dir / "Games"))
         gid = self.lib.games()[0]["id"]
@@ -148,6 +162,13 @@ class CliTests(unittest.TestCase):
         code, _, err = self.run_cli("add", str(self.dir / "nope"))
         self.assertEqual(code, 2)
         self.assertIn("not a folder", err)
+        make_game(self.dir / "src" / "Q", title="Quest")
+        z = zip_game(self.dir / "src" / "Q", self.dir / "Q.zip", prefix="Q/")
+        code, out, _ = self.run_cli("unpack", str(z), str(self.dir / "Games"))
+        self.assertEqual((code, out), (0, f"Unpacked Quest (MV) into {self.dir / 'Games' / 'Q'}.\n"))
+        code, _, err = self.run_cli("unpack", str(z), str(self.dir / "src"))
+        self.assertEqual(code, 2)
+        self.assertIn("not a game folder", err)
 
 
 if __name__ == "__main__":

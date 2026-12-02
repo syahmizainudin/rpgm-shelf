@@ -24,6 +24,7 @@ POST_NEEDS = {
     "tags": MANAGE,
     "add-root": MANAGE,
     "remove-root": MANAGE,
+    "unpack": MANAGE,
     "scan": MANAGE,
 }
 DENIED = {"error": "you don't have permission for this"}
@@ -102,6 +103,11 @@ class GamesAPI:
                 return 404, {"error": "no such game"}
         if action == "add-root":
             return 200, self.lib.add_root(str(body.get("path", "")))
+        if action == "unpack":
+            try:
+                return 200, self.lib.unpack(str(body.get("path", "")), int(body["root"]))
+            except KeyError:
+                return 404, {"error": "no such folder"}
         if action == "remove-root":
             if not self.lib.remove_root(int(body["id"])):
                 return 404, {"error": "no such folder"}

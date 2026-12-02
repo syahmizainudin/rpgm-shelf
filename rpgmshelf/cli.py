@@ -1,4 +1,4 @@
-"""Command line: ``rpgm-shelf ui``, ``add``, ``scan``, ``roots`` and ``list``."""
+"""Command line: ``rpgm-shelf ui``, ``add``, ``unpack``, ``scan``, ``roots`` and ``list``."""
 
 from __future__ import annotations
 
@@ -7,6 +7,9 @@ import os
 import signal
 import sys
 import webbrowser
+from pathlib import Path
+
+from cbzwebp.core import normalize_path
 
 from . import __version__
 from .library import Library, default_db
@@ -34,6 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--no-scan", action="store_true", help="don't rescan the folders at start-up")
     a = sub.add_parser("add", help="add a folder of games and scan it")
     a.add_argument("folder")
+    z = sub.add_parser("unpack", help="unpack a game zip into a new folder in a game folder")
+    z.add_argument("zip")
+    z.add_argument("folder", help="the game folder to unpack into (one added with 'add')")
     sub.add_parser("scan", help="rescan every folder for new, changed and missing games")
     sub.add_parser("roots", help="list the game folders")
     sub.add_parser("list", help="list the games")
@@ -57,6 +63,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "add":
             root = lib.add_root(args.folder)
             print(f"Added {root['path']}: {root['games']} game(s).")
+        elif args.cmd == "unpack":
+            want = normalize_path(args.folder)
+            root = next((r for r in lib.roots() if Path(r["path"]) == want), None)
+            if root is None:
+                raise ValueError(f"not a game folder: {want} (add it first: rpgm-shelf add <folder>)")
+            game = lib.unpack(args.zip, root["id"])
+            print(f"Unpacked {game['title']} ({game['engine'].upper()}) into {game['folder']}.")
         elif args.cmd == "scan":
             print(_counts(lib.scan()))
         elif args.cmd == "roots":

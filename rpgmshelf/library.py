@@ -2,7 +2,9 @@
 
 A game is a folder with ``index.html`` and ``data/System.json``, or a deployed NW.js game whose
 ``www/`` holds them. ``js/rpg_core.js`` makes it MV, ``js/rmmz_core.js`` MZ. Game folders are only
-ever read. Saves live in this database, never in a game folder.
+ever read. Saves live in this database, never in a game folder. The one thing written into a
+library folder is a **new** folder made by ``unpack`` from a game zip; nothing is ever written into
+or over a folder that's already there.
 
 Per user, a game also has a favourite flag, when it was last played and the time played
 (``game_users``); tags are shared (``game_tags``), set by whoever manages the library.
@@ -16,9 +18,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
+import shutil
 import sqlite3
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 from cbzwebp.core import natural_key, normalize_path
@@ -34,6 +39,10 @@ SAVES_MAX = 200  # save files per user and game
 SAVE_IDS = range(-1, 1000)
 TAG_MAX = 40  # characters in one tag
 TAGS_MAX = 20  # tags on one game
+UNPACK_MAX = 8 * 1024**3  # bytes one zip may unpack to
+UNPACK_FILES_MAX = 100_000  # files in one zip
+UNPACK_NAME_MAX = 100  # characters in the folder name made from a zip's name
+UNSAFE_NAME = re.compile(r'[\x00-\x1f\x7f/\\<>:"|?*]')  # also what Windows drives refuse
 PLAYABLE = ("mv", "mz")  # engines with a save script (shim_<engine>.js)
 ENCRYPTED_HEADER = bytes.fromhex("5250474d560000000003010000000000")  # corescript Decrypter
 
@@ -170,6 +179,54 @@ def read_game(folder: Path) -> dict | None:
     }
 
 
+def unpack_name(zip_path: Path) -> str:
+    """The folder name for a zip's game: the zip's file name without ``.zip``, with path
+    separators, control characters and what Windows drives refuse turned into spaces, and no
+    leading or trailing dots, so it can't be ``..`` or hidden."""
+    name = " ".join(UNSAFE_NAME.sub(" ", zip_path.stem).split()).strip(" .")
+    return name[:UNPACK_NAME_MAX].strip(" .") or "game"
+
+
+def _member_parts(name: str) -> list[str] | None:
+    """A zip member's path as its parts, or None when it could point outside the folder it's
+    unpacked into: absolute, a drive letter, backslashes, NUL or ``..``."""
+    if not name or "\\" in name or "\x00" in name or name.startswith("/") or re.match(r"[A-Za-z]:", name):
+        return None
+    parts = [p for p in name.split("/") if p not in ("", ".")]
+    return None if ".." in parts else parts
+
+
+def _is_symlink(info: zipfile.ZipInfo) -> bool:
+    return (info.external_attr >> 16) & 0o170000 == 0o120000
+
+
+def _is_game(files: set[tuple[str, ...]], prefix: tuple[str, ...]) -> bool:
+    """Whether the zip's files under ``prefix`` are a game, as ``read_game`` will see it."""
+    for p in ((*prefix, "www"), prefix):
+        if {(*p, "index.html"), (*p, "data", "System.json")} <= files and (
+            (*p, "js", "rpg_core.js") in files or (*p, "js", "rmmz_core.js") in files
+        ):
+            return True
+    return False
+
+
+def _game_prefix(files: set[tuple[str, ...]]) -> tuple[str, ...]:
+    """Where the game sits in a zip: at its root, or in one of its top folders. ValueError when
+    there's no game, or more than one."""
+    if _is_game(files, ()):
+        return ()
+    tops = sorted({f[0] for f in files if len(f) > 1})
+    games = [(t,) for t in tops if _is_game(files, (t,))]
+    if len(games) > 1:
+        raise ValueError("this zip holds more than one game; unpack it by hand")
+    if not games:
+        raise ValueError(
+            "no RPG Maker MV or MZ game in this zip (looked for index.html, data/System.json and "
+            "the engine's js files at its root, in www/, or in one top folder)"
+        )
+    return games[0]
+
+
 class Library:
     def __init__(self, db_path: str | Path):
         path = Path(db_path)
@@ -233,6 +290,88 @@ class Library:
         with self._lock:
             self._db.execute("UPDATE games SET missing = 1 WHERE root_id = ?", (int(root_id),))
             return bool(self._db.execute("DELETE FROM roots WHERE id = ?", (int(root_id),)).rowcount)
+
+    def unpack(self, zip_path: str, root_id: int) -> dict:
+        """Unpack a game zip into a new folder in a library folder, and scan it. Returns the game.
+
+        The folder is named after the zip (``unpack_name``), with `` (2)``, `` (3)``... when the
+        name is taken: never merged into or written over anything. The game is unpacked into a
+        hidden temp folder first and renamed into place, so a failure leaves nothing behind. The
+        zip is only read. ValueError for anything refused, KeyError for an unknown folder."""
+        src = normalize_path(str(zip_path))
+        if not src.is_file():
+            raise ValueError(f"not a file: {src}")
+        root = next((r for r in self.roots() if r["id"] == int(root_id)), None)
+        if root is None:
+            raise KeyError(f"no folder {root_id}")
+        top = Path(root["path"])
+        if not top.is_dir():
+            raise ValueError(f"the library folder isn't there: {top}")
+        if read_game(top) is not None:
+            raise ValueError(f"{top} is itself a game; pick a folder that holds games")
+        try:
+            with zipfile.ZipFile(src) as z:
+                members = []
+                for info in z.infolist():
+                    parts = _member_parts(info.filename)
+                    if parts is None:
+                        raise ValueError(f"unsafe path in the zip: {info.filename!r}")
+                    if parts and parts[0] != "__MACOSX" and not info.is_dir() and not _is_symlink(info):
+                        members.append((info, parts))
+                if len(members) > UNPACK_FILES_MAX:
+                    raise ValueError(f"the zip holds more than {UNPACK_FILES_MAX} files")
+                prefix = _game_prefix({tuple(p) for _, p in members})
+                members = [(i, p[len(prefix) :]) for i, p in members if tuple(p[: len(prefix)]) == prefix]
+                if sum(i.file_size for i, _ in members) > UNPACK_MAX:
+                    raise ValueError(f"the game would unpack to more than {UNPACK_MAX // 1024**3} GiB")
+                final = self._unpack_into(z, members, top, unpack_name(src))
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, NotImplementedError, EOFError) as e:
+            raise ValueError(f"can't unpack {src.name}: {e}") from None
+        self.scan(root["id"])
+        rows = self._q("SELECT * FROM games WHERE folder = ? AND missing = 0", (str(final),))
+        if not rows:
+            raise ValueError(f"unpacked into {final}, but no game was found there")
+        return self._game(rows[0])
+
+    @staticmethod
+    def _unpack_into(z: zipfile.ZipFile, members, top: Path, name: str) -> Path:
+        tmp = top / f".rpgm-unpack-{secrets.token_hex(8)}"  # hidden: scans skip it
+        tmp.mkdir()
+        claimed = None
+        try:
+            base = tmp.resolve()
+            written = 0
+            for info, parts in members:
+                dest = tmp.joinpath(*parts)
+                if not dest.resolve().is_relative_to(base):
+                    raise ValueError(f"unsafe path in the zip: {info.filename!r}")
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(info) as r, dest.open("wb") as w:
+                    while chunk := r.read(1 << 20):
+                        written += len(chunk)  # the sizes in a zip's index can lie
+                        if written > UNPACK_MAX:
+                            raise ValueError(
+                                f"the game would unpack to more than {UNPACK_MAX // 1024**3} GiB"
+                            )
+                        w.write(chunk)
+            for n in range(1, 1000):
+                dest = top / (name if n == 1 else f"{name} ({n})")
+                try:
+                    dest.mkdir()  # claims the name; fails if anything is there
+                except FileExistsError:
+                    continue
+                claimed = dest
+                os.replace(tmp, dest)  # onto the empty folder just made
+                return dest
+            raise ValueError(f"too many folders named {name!r}")
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            if claimed is not None:
+                try:
+                    claimed.rmdir()  # only if still empty
+                except OSError:
+                    pass
+            raise
 
     # ------------------------------------------------------------ scanning
     def _walk(self, top: Path):

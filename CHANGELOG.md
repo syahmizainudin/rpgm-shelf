@@ -2,6 +2,10 @@
 
 Each release has a `## <version>` section. The release pipeline publishes that section as the GitHub release notes, and refuses to release a version without one.
 
+## Unreleased
+
+- **Unpack a game zip** into a library folder, from the Game folders dialog or `rpgm-shelf unpack ZIP FOLDER`: the game (at the zip's root, in `www/`, or in one top folder) goes into a new folder named after the zip, never into or over an existing one. Unsafe paths are refused, symlinks skipped, and the size is capped (8 GiB); the zip is kept. New `GamesAPI` action `unpack {path, root}` (`games.manage`).
+
 ## 0.3.0
 
 - **Favourites, last played and time played**, per user: a star in the game dialog, a **★ Favourites** filter, and sorting by title, last played or recently added. Time played comes from a small script in the game's page (`clock.js`) that reports every minute while the page is visible; the server never credits more than the time that really passed.

@@ -72,3 +72,17 @@ def make_game(
     (root / "audio" / "bgm").mkdir(parents=True)
     (root / "audio" / "bgm" / "Theme.ogg").write_bytes(bytes(range(256)) * 40)
     return root
+
+
+def zip_game(folder: Path, zip_path: Path, prefix: str = "", extra: dict | None = None) -> Path:
+    """Zip a folder's files under ``prefix`` (e.g. ``"Quest/"``), plus ``extra`` members
+    (name: bytes) written as given, unchecked."""
+    import zipfile
+
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(folder.rglob("*")):
+            if f.is_file():
+                z.write(f, prefix + f.relative_to(folder).as_posix())
+        for name, data in (extra or {}).items():
+            z.writestr(name, data)
+    return zip_path

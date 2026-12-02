@@ -37,7 +37,16 @@ These rules are the reason the tool is shaped as it is. Don't weaken one without
 
 ## Never change the user's games
 
-Game folders are only read: no writes, no renames, no deletes, no extracted files next to them. Saves live in the database, never in a game folder. Removing a folder or a game going missing marks the game `missing` and keeps its saves; never delete saves except through `remove_save` (a game asking to delete one of its own).
+Game folders are only read: no writes, no renames, no deletes, no extracted files next to them. Saves live in the database, never in a game folder.
+
+The one write into a library folder is `Library.unpack` (a game zip, `games.manage`), and it only ever makes a **new** folder:
+- Named by `unpack_name` from the zip's file name, with ` (2)`, ` (3)`… when taken; the name is claimed with `mkdir` (fails if anything is there), so it never merges into or replaces a file or folder.
+- Unpacked into a hidden `.rpgm-unpack-*` temp folder in the same library folder, then moved into place; any failure removes the temp folder.
+- Every member path is refused before writing if it is absolute, has a drive letter, a backslash or `..`, and each written file is checked to resolve inside the temp folder. Symlink members and `__MACOSX/` are skipped.
+- `UNPACK_MAX` bytes (counted as written, since a zip's index can lie) and `UNPACK_FILES_MAX` files stop zip bombs.
+- The zip is only read, never deleted. Not into a library folder that is itself a game. `tests/test_unpack.py` covers each of these.
+
+Removing a folder or a game going missing marks the game `missing` and keeps its saves; never delete saves except through `remove_save` (a game asking to delete one of its own).
 
 ## Database and threads
 

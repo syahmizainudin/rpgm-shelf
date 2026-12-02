@@ -68,6 +68,10 @@
   .mono { font: 13px ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
   .field { display: flex; gap: 8px; }
   .field input { flex: 1; min-width: 0; }
+  #unpackForm { flex-wrap: wrap; margin-top: 8px; }
+  #unpackForm input { flex-basis: 100%; }
+  #zipRoot { flex: 1; min-width: 0; }
+  #unpackForm button { white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -104,9 +108,10 @@
 <dialog id="rootsDlg" aria-labelledby="rTitle">
   <div class="dlg-head"><strong id="rTitle" style="flex:1">Game folders</strong><button type="button" class="link" id="rClose">Close</button></div>
   <div class="dlg-body">
-    <p class="note">Folders holding RPG Maker MV or MZ games, each game in its own folder (with <span class="mono">index.html</span> and <span class="mono">data/System.json</span>, or a <span class="mono">www</span> folder holding them). Games are only read, never changed.</p>
+    <p class="note">Folders holding RPG Maker MV or MZ games, each game in its own folder (with <span class="mono">index.html</span> and <span class="mono">data/System.json</span>, or a <span class="mono">www</span> folder holding them). Games are only read, never changed. A game zip unpacks into a new folder named after the zip; the zip is kept.</p>
     <ul class="roots" id="roots"></ul>
     <form class="field" id="rootForm"><input type="text" id="rootPath" class="mono" placeholder="/mnt/d/Games" aria-label="Folder"><button class="primary">Add folder</button></form>
+    <form class="field" id="unpackForm" hidden><input type="text" id="zipPath" class="mono" placeholder="/mnt/d/Downloads/Game.zip" aria-label="Game zip"><select id="zipRoot" aria-label="Unpack into"></select><button>Unpack a zip</button></form>
     <div class="msg" id="rMsg"></div>
   </div>
   <div class="dlg-foot"><span class="note">Removing a folder keeps its games' saves.</span><button id="rScan">Rescan all</button></div>
@@ -266,6 +271,10 @@ function renderRoots() {
   rootsKey = key;
   $("roots").innerHTML = st.games_roots.map(r => `<li><span><span class="mono">${esc(r.path)}</span><br><span class="note">${r.games} game(s)</span></span>
     <button class="small" data-rm="${r.id}">Remove</button></li>`).join("") || `<li class="note">No folders yet.</li>`;
+  const pick = $("zipRoot").value;
+  $("zipRoot").innerHTML = st.games_roots.map(r => `<option value="${r.id}">${esc(r.path)}</option>`).join("");
+  if (st.games_roots.some(r => String(r.id) === pick)) $("zipRoot").value = pick;
+  $("unpackForm").hidden = !st.games_roots.length;
 }
 $("foldersBtn").onclick = () => { say($("rMsg"), ""); $("rootsDlg").showModal(); };
 $("rClose").onclick = () => $("rootsDlg").close();
@@ -275,6 +284,14 @@ $("rootForm").onsubmit = async e => {
   if (!path) return say($("rMsg"), "Enter a folder.", true);
   say($("rMsg"), "Adding and scanning…");
   try { const r = await api("/api/games/add-root", { path }); $("rootPath").value = ""; say($("rMsg"), `Added ${r.path}: ${r.games} game(s).`); refresh(); }
+  catch (err) { say($("rMsg"), err.message, true); }
+};
+$("unpackForm").onsubmit = async e => {
+  e.preventDefault();
+  const path = $("zipPath").value.trim();
+  if (!path) return say($("rMsg"), "Enter the path of a game zip.", true);
+  say($("rMsg"), "Unpacking…");
+  try { const g = await api("/api/games/unpack", { path, root: +$("zipRoot").value }); $("zipPath").value = ""; say($("rMsg"), `Unpacked ${g.title} into ${g.folder}.`); refresh(); }
   catch (err) { say($("rMsg"), err.message, true); }
 };
 $("roots").onclick = async e => {

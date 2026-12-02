@@ -5,6 +5,7 @@ A library and browser player for RPG Maker MV and MZ games. Point it at a folder
 - **MV and MZ games play.** Each engine gets its own save script, so saves go to the server instead of the browser's storage.
 - **Games run on their own server.** A game is JavaScript written by someone else. It runs on a second port, never on the library page, so it can't use the page's sign-in or call its API. See [How games are kept apart](#how-games-are-kept-apart).
 - **Game folders are only read.** Nothing is written into a game's folder. Saves live in rpgm-shelf's database.
+- **Unpack a game zip** into one of your game folders: it goes into a new folder named after the zip, never over anything already there, and the zip is kept. In the page's Game folders dialog, or `rpgm-shelf unpack Game.zip /mnt/d/Games`.
 
 It runs on its own; harbor (a private project) will mount it as a Games tab.
 
@@ -21,14 +22,16 @@ From a checkout: `pip install --target .deps .`, then run `bin/rpgm-shelf` with 
 ## Use
 
 ```bash
-rpgm-shelf add /mnt/d/Games      # add a folder of games and scan it
-rpgm-shelf ui --open             # the library on http://127.0.0.1:8770/, games on port 8771
+rpgm-shelf add /mnt/d/Games               # add a folder of games and scan it
+rpgm-shelf unpack Game.zip /mnt/d/Games   # unpack a game zip into a new folder there
+rpgm-shelf ui --open                      # the library on http://127.0.0.1:8770/, games on port 8771
 ```
 
 | Command | What it does |
 |---|---|
 | `ui [-p 8770] [--games-port 8771] [--open] [--no-scan]` | The library page and the games server. Rescans the folders at start-up unless `--no-scan`. |
 | `add FOLDER` | Add a folder of games and scan it. |
+| `unpack ZIP FOLDER` | Unpack a game zip into a new folder (named after the zip) in FOLDER, one of the added folders, and scan it. The zip is kept. |
 | `scan` | Rescan every folder: new, changed and missing games. |
 | `roots` | List the folders. |
 | `list` | List the games. |
