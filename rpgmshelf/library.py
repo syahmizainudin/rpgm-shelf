@@ -183,7 +183,10 @@ def unpack_name(zip_path: Path) -> str:
     """The folder name for a zip's game: the zip's file name without ``.zip``, with path
     separators, control characters and what Windows drives refuse turned into spaces, and no
     leading or trailing dots, so it can't be ``..`` or hidden."""
-    name = " ".join(UNSAFE_NAME.sub(" ", zip_path.stem).split()).strip(" .")
+    name = zip_path.name
+    if name.lower().endswith(".zip"):  # not Path.stem: Python 3.14 reads "...zip" differently
+        name = name[:-4]
+    name = " ".join(UNSAFE_NAME.sub(" ", name).split()).strip(" .")
     return name[:UNPACK_NAME_MAX].strip(" .") or "game"
 
 

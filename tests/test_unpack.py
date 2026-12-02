@@ -68,6 +68,7 @@ class UnpackTests(unittest.TestCase):
         self.assertEqual(unpack_name(Path("/x/My Game.zip")), "My Game")
         self.assertEqual(unpack_name(Path("/x/...zip")), "game")
         self.assertEqual(unpack_name(Path("/x/.hidden.zip")), "hidden")
+        self.assertEqual(unpack_name(Path("/x/Game.v2.ZIP")), "Game.v2")
         self.assertEqual(unpack_name(Path("/x/a\x01b:c?.zip")), "a b c")
         self.assertEqual(len(unpack_name(Path("/x/" + "a" * 300 + ".zip"))), L.UNPACK_NAME_MAX)
 
