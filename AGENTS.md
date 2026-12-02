@@ -8,8 +8,9 @@ A library and browser player for RPG Maker MV and MZ games, with saves on the se
 
 | Path | What it is |
 |---|---|
-| `rpgmshelf/library.py` | `Library`: folders (`roots`), the games found in them, saves per `(user, game, save id)`. Scanning, covers (decrypting encrypted title images), the NW.js flag. SQLite, migrations in `MIGRATIONS` |
+| `rpgmshelf/library.py` | `Library`: folders (`roots`), the games found in them, saves per `(user, game, save id)`, per-user favourites, last played and play time (`game_users`), shared tags (`game_tags`). Scanning, covers (decrypting encrypted title images), the NW.js flag. SQLite, migrations in `MIGRATIONS` |
 | `rpgmshelf/gameserver.py` | `GameServer`: the games' own read-only HTTP server on a second port. `Tokens` (play tokens), file serving, the save endpoints, headers |
+| `rpgmshelf/clock.js` | Loaded before the save script in every game: counts the time the page is visible and posts it to `__rpgm/played` every minute, when hidden, and on close. Errors ignored |
 | `rpgmshelf/shim_mv.js`, `shim_mz.js` | The save script for the game's engine, loaded before its `js/main.js`: `StorageManager` reads and writes saves on the server. MV's is synchronous (saves fetched at boot, `Scene_Boot` waits); MZ's is promise-based (`updateForageKeys` fetches them) and its engine is loaded by `main.js`, so `shim_mz.js` patches when `rmmz_managers.js` has run. MZ save names map to ids next to `SAVE_IDS` in `library.py` |
 | `rpgmshelf/web.py` | `GamesAPI` at `/api/games/` on cbz-webp's console server, and `serve_games` |
 | `rpgmshelf/ui.html` | The library page: grid, search, game dialog with Play, folders. One file, no CDN |
@@ -28,6 +29,7 @@ These rules are the reason the tool is shaped as it is. Don't weaken one without
 - **Play tokens** (`Tokens`) are random, bound to one user and one game, in memory only, and expire `TOKEN_TTL` after their last use. A token reaches only its game's files and its user's saves for that game. Never put a user id or game id in a URL the game can change.
 - **Paths stay inside the game folder:** resolve, then `is_relative_to` the resolved game folder; refuse `..`, absolute paths, backslashes and NUL; symlinks that point out fail the check. Keep `test_stays_inside_the_game` covering every way out.
 - **Every answer** carries the CSP from `csp()`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`. `script-src` has `'unsafe-eval'` only because PIXI needs it (checked with `tests/e2e`); don't add `'unsafe-inline'` scripts or other origins.
+- **Play time is the game's own claim.** `Tokens.credit` adds at most the time since the token was minted or last reported, so game code can only inflate its own user's number for its own game. Last played is set by `GameServer.play` (the page's `play` action), never by the game.
 - **Nothing is logged** by the games server (`log_message`, `log_error`, `handle_error`): paths carry tokens. `test_nothing_is_logged` checks it.
 - **Save POSTs**: JSON only, `Origin` (when sent) must be the games server itself, size capped (`POST_MAX`, and `SAVE_MAX` / `SAVES_MAX` in the library). The body is read before the token is checked so a keep-alive connection stays in step; that lets a local client make the server read up to `POST_MAX` per request, which is accepted on a loopback-only server.
 - **`frame_ancestors`** is a constructor argument: `'none'` standalone (games open in their own tab); a host that frames the player passes its page origin.

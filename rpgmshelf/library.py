@@ -4,7 +4,10 @@ A game is a folder with ``index.html`` and ``data/System.json``, or a deployed N
 ``www/`` holds them. ``js/rpg_core.js`` makes it MV, ``js/rmmz_core.js`` MZ. Game folders are only
 ever read. Saves live in this database, never in a game folder.
 
-Removing a folder, or a game going missing, keeps its saves: the game is marked missing and comes
+Per user, a game also has a favourite flag, when it was last played and the time played
+(``game_users``); tags are shared (``game_tags``), set by whoever manages the library.
+
+Removing a folder, or a game going missing, keeps its saves, tags and play data: the game is marked missing and comes
 back with them when its folder is added or found again.
 """
 
@@ -29,6 +32,8 @@ SAVES_MAX = 200  # save files per user and game
 # MV: -1 config, 0 global info, 1.. save slots. MZ (shim_mz.js): -1 "config", 0 "global",
 # N + 1 for "fileN" ("file0" is MZ's autosave).
 SAVE_IDS = range(-1, 1000)
+TAG_MAX = 40  # characters in one tag
+TAGS_MAX = 20  # tags on one game
 PLAYABLE = ("mv", "mz")  # engines with a save script (shim_<engine>.js)
 ENCRYPTED_HEADER = bytes.fromhex("5250474d560000000003010000000000")  # corescript Decrypter
 
@@ -49,6 +54,16 @@ MIGRATIONS = [
            user_id INTEGER NOT NULL, game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
            save_id INTEGER NOT NULL, data TEXT NOT NULL, updated_at REAL NOT NULL,
            PRIMARY KEY (user_id, game_id, save_id))""",
+    """CREATE TABLE game_users (
+           user_id INTEGER NOT NULL, game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+           favourite INTEGER NOT NULL DEFAULT 0,
+           last_played_at REAL,              -- when Play was last pressed (a token minted)
+           play_seconds INTEGER NOT NULL DEFAULT 0,
+           PRIMARY KEY (user_id, game_id))""",
+    """CREATE TABLE game_tags (
+           game_id INTEGER NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+           tag TEXT NOT NULL,
+           PRIMARY KEY (game_id, tag))""",
 ]
 
 
@@ -289,14 +304,24 @@ class Library:
             "updated_at": row["updated_at"],
         }
 
-    def games(self, q: str = "") -> list[dict]:
+    def games(self, q: str = "", user_id: int | None = None) -> list[dict]:
+        """Present games, with their tags and, for ``user_id``, its favourite flag, last played
+        time and seconds played (defaults without a user)."""
         rows = self._q("SELECT * FROM games WHERE missing = 0")
+        tags = self.tags()
+        mine = self._user_rows(user_id)
         words = [w.lower() for w in str(q).split() if w]
-        out = [
-            self._game(r)
-            for r in rows
-            if all(w in r["title"].lower() or w in Path(r["folder"]).name.lower() for w in words)
-        ]
+        out = []
+        for r in rows:
+            g = self._game(r)
+            g["tags"] = tags.get(r["id"], [])
+            u = mine.get(r["id"])
+            g["favourite"] = bool(u and u["favourite"])
+            g["last_played_at"] = u["last_played_at"] if u else None
+            g["play_seconds"] = u["play_seconds"] if u else 0
+            text = [r["title"].lower(), Path(r["folder"]).name.lower(), *(x.lower() for x in g["tags"])]
+            if all(any(w in s for s in text) for w in words):
+                out.append(g)
         return sorted(out, key=lambda g: natural_key(g["title"].lower()))
 
     def game(self, game_id: int) -> dict:
@@ -327,6 +352,97 @@ class Library:
             return decrypt(data, g["encryption_key"])
         except ValueError:
             return None
+
+    # ------------------------------------------------------------ per user: favourites, play
+    def _user_rows(self, user_id: int | None) -> dict[int, sqlite3.Row]:
+        if user_id is None:
+            return {}
+        rows = self._q("SELECT * FROM game_users WHERE user_id = ?", (int(user_id),))
+        return {r["game_id"]: r for r in rows}
+
+    def _touch_user(self, user_id: int, game_id: int) -> None:
+        """Make the (user, game) row exist; called under the lock. KeyError for an unknown game."""
+        if not self._db.execute("SELECT 1 FROM games WHERE id = ?", (int(game_id),)).fetchone():
+            raise KeyError(f"no game {game_id}")
+        self._db.execute(
+            "INSERT OR IGNORE INTO game_users(user_id, game_id) VALUES (?, ?)", (int(user_id), int(game_id))
+        )
+
+    def set_favourite(self, user_id: int, game_id: int, on: bool) -> None:
+        with self._lock:
+            self._touch_user(user_id, game_id)
+            self._db.execute(
+                "UPDATE game_users SET favourite = ? WHERE user_id = ? AND game_id = ?",
+                (int(bool(on)), int(user_id), int(game_id)),
+            )
+
+    def mark_played(self, user_id: int, game_id: int, at: float | None = None) -> None:
+        with self._lock:
+            self._touch_user(user_id, game_id)
+            self._db.execute(
+                "UPDATE game_users SET last_played_at = ? WHERE user_id = ? AND game_id = ?",
+                (time.time() if at is None else float(at), int(user_id), int(game_id)),
+            )
+
+    def add_play_time(self, user_id: int, game_id: int, seconds: int) -> None:
+        seconds = int(seconds)
+        if seconds <= 0:
+            return
+        with self._lock:
+            self._touch_user(user_id, game_id)
+            self._db.execute(
+                "UPDATE game_users SET play_seconds = play_seconds + ? WHERE user_id = ? AND game_id = ?",
+                (seconds, int(user_id), int(game_id)),
+            )
+
+    # ------------------------------------------------------------ tags (shared)
+    def tags(self) -> dict[int, list[str]]:
+        out: dict[int, list[str]] = {}
+        for r in self._q("SELECT game_id, tag FROM game_tags"):
+            out.setdefault(r["game_id"], []).append(r["tag"])
+        for v in out.values():
+            v.sort(key=lambda s: natural_key(s.lower()))
+        return out
+
+    @staticmethod
+    def clean_tags(tags) -> list[str]:
+        """Tags as given, trimmed, inner spaces collapsed, duplicates (any case) dropped.
+        ValueError for anything but a list of short strings."""
+        if not isinstance(tags, list):
+            raise ValueError("tags must be a list")
+        out, seen = [], set()
+        for tag in tags:
+            if not isinstance(tag, str):
+                raise ValueError("a tag must be text")
+            tag = " ".join(tag.split())
+            if not tag:
+                continue
+            if len(tag) > TAG_MAX or any(ord(c) < 32 for c in tag):
+                raise ValueError(f"a tag is at most {TAG_MAX} characters of text")
+            if tag.lower() not in seen:
+                seen.add(tag.lower())
+                out.append(tag)
+        if len(out) > TAGS_MAX:
+            raise ValueError(f"at most {TAGS_MAX} tags on a game")
+        return out
+
+    def set_tags(self, game_id: int, tags) -> list[str]:
+        """Replace a game's tags. Returns them as stored. KeyError for an unknown game."""
+        clean = self.clean_tags(tags)
+        with self._lock:
+            if not self._db.execute("SELECT 1 FROM games WHERE id = ?", (int(game_id),)).fetchone():
+                raise KeyError(f"no game {game_id}")
+            self._db.execute("BEGIN")
+            try:
+                self._db.execute("DELETE FROM game_tags WHERE game_id = ?", (int(game_id),))
+                self._db.executemany(
+                    "INSERT INTO game_tags(game_id, tag) VALUES (?, ?)", [(int(game_id), x) for x in clean]
+                )
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+        return self.tags().get(int(game_id), [])
 
     # ------------------------------------------------------------ saves
     def saves(self, user_id: int, game_id: int) -> dict[str, str]:

@@ -8,6 +8,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from helpers import make_game
@@ -61,6 +62,10 @@ class FileTests(Base):
             b'<script src="__rpgm/shim.js"></script><script type="text/javascript" src="js/main.js">', body
         )
         self.assertLess(body.index(b"rpg_core.js"), body.index(b"__rpgm/shim.js"))
+        self.assertIn(b'<script src="__rpgm/clock.js"></script><script src="__rpgm/shim.js">', body)
+        status, headers, clock = self.req("GET", f"/play/{t}/__rpgm/clock.js")
+        self.assertIn(b'"played"', clock)
+        self.assertTrue(headers["Content-Type"].startswith("text/javascript"))
         self.assertEqual(self.req("GET", f"/play/{t}/index.html")[2], body)
         status, headers, shim = self.req("GET", f"/play/{t}/__rpgm/shim.js")
         self.assertIn(b"StorageManager.save = ", shim)
@@ -217,6 +222,41 @@ class SaveTests(Base):
         self.assertEqual(self.req("POST", "/play/nope/__rpgm/save", {"id": 1, "data": "d"})[0], 401)
         self.assertEqual(self.req("POST", f"/play/{t}/js/main.js", {"id": 1})[0], 404)
         self.assertEqual(self.req("PUT", url, {"id": 1})[0], 405)
+
+
+class PlayTimeTests(Base):
+    def test_play_marks_last_played(self):
+        before = time.time()
+        self.token(1)
+        a = next(g for g in self.lib.games(user_id=1) if g["title"] == "A")
+        self.assertGreaterEqual(a["last_played_at"], before)
+        self.assertIsNone(next(g for g in self.lib.games(user_id=2) if g["title"] == "A")["last_played_at"])
+
+    def test_credit_is_capped_by_the_time_that_passed(self):
+        tokens = Tokens()
+        clock = [100.0]
+        with mock.patch("rpgmshelf.gameserver.time.monotonic", lambda: clock[0]):
+            t = tokens.mint(1, 2)
+            clock[0] += 60
+            self.assertEqual(tokens.credit(t, 60), 60)
+            clock[0] += 10
+            self.assertEqual(tokens.credit(t, 3600), 11)  # 10 s passed (plus a second of slack)
+            self.assertEqual(tokens.credit(t, 3600), 1)  # straight after: nothing more
+            self.assertEqual(tokens.credit(t, -50), 0)
+            self.assertEqual(tokens.credit("nope", 60), 0)
+            for bad in ("60", None, True, float("nan")):
+                with self.assertRaises(ValueError):
+                    tokens.credit(t, bad)
+
+    def test_played_adds_to_the_tokens_user_and_game(self):
+        t = self.token(1)
+        self.games.tokens._reported[t] -= 30  # as if the game had been open for 30 seconds
+        self.assertEqual(self.req("POST", f"/play/{t}/__rpgm/played", {"seconds": 5000})[0], 200)
+        mine = {g["title"]: g["play_seconds"] for g in self.lib.games(user_id=1)}
+        self.assertTrue(30 <= mine["A"] <= 32, mine)
+        self.assertEqual((mine["B"], self.lib.games(user_id=2)[0]["play_seconds"]), (0, 0))
+        self.assertEqual(self.req("POST", f"/play/{t}/__rpgm/played", {"seconds": "x"})[0], 400)
+        self.assertEqual(self.req("POST", "/play/nope/__rpgm/played", {"seconds": 5})[0], 401)
 
 
 class CookieAndLogTests(Base):

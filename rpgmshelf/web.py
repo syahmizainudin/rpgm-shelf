@@ -18,7 +18,14 @@ UI_HTML = (Path(__file__).parent / "ui.html").read_bytes()
 PREFIX = "/api/games/"
 # Permissions a host (harbor) can withhold through ``can``. Standalone, everything is allowed.
 PLAY, MANAGE = "games.play", "games.manage"
-POST_NEEDS = {"play": PLAY, "add-root": MANAGE, "remove-root": MANAGE, "scan": MANAGE}
+POST_NEEDS = {
+    "play": PLAY,
+    "favourite": PLAY,
+    "tags": MANAGE,
+    "add-root": MANAGE,
+    "remove-root": MANAGE,
+    "scan": MANAGE,
+}
 DENIED = {"error": "you don't have permission for this"}
 
 
@@ -27,7 +34,8 @@ def _json(obj, status: int = 200) -> tuple[int, dict, bytes]:
 
 
 class GamesAPI:
-    """``user_of()`` names the user a request acts for (saves are per user; standalone it is 0).
+    """``user_of()`` names the user a request acts for (saves, favourites and play time are per
+    user; standalone it is 0; None is a guest, who gets defaults and can't change them).
     ``can(permission)`` says whether they may play (``games.play``) or manage folders and scans
     (``games.manage``)."""
 
@@ -40,7 +48,7 @@ class GamesAPI:
     def state(self) -> dict:
         can_play, can_manage = self.can(PLAY), self.can(MANAGE)
         user = self.user_of()
-        games = self.lib.games() if can_play else []
+        games = self.lib.games(user_id=user) if can_play else []
         for g in games:
             g["saves"] = self.lib.save_count(user, g["id"]) if user is not None else 0
             if not can_manage:
@@ -76,6 +84,20 @@ class GamesAPI:
                 return 401, {"error": "sign in first"}
             try:
                 return 200, self.games.play(user, int(body["id"]))
+            except KeyError:
+                return 404, {"error": "no such game"}
+        if action == "favourite":
+            user = self.user_of()
+            if user is None:
+                return 401, {"error": "sign in first"}
+            try:
+                self.lib.set_favourite(user, int(body["id"]), bool(body.get("on", True)))
+            except KeyError:
+                return 404, {"error": "no such game"}
+            return 200, {"ok": True}
+        if action == "tags":
+            try:
+                return 200, {"tags": self.lib.set_tags(int(body["id"]), body.get("tags"))}
             except KeyError:
                 return 404, {"error": "no such game"}
         if action == "add-root":

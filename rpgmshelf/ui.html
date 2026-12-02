@@ -24,6 +24,11 @@
   .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; }
   header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
   h1 { font-size: 20px; margin: 0 8px 0 0; }
+  select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
+  button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .star { color: var(--warn); }
+  .chip.tag { color: var(--text); }
+  .tagform { margin-top: 10px; }
   input[type=text], input[type=search] { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
   #q { flex: 1; min-width: 180px; }
   button { border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 6px 12px; border-radius: 8px; cursor: pointer; font: inherit; }
@@ -69,7 +74,14 @@
 <div class="wrap">
   <header>
     <h1>Games</h1>
-    <input type="search" id="q" placeholder="Search games…" aria-label="Search games">
+    <input type="search" id="q" placeholder="Search games or tags…" aria-label="Search games">
+    <button id="favBtn" aria-pressed="false" title="Show only your favourites">★ Favourites</button>
+    <select id="tagSel" aria-label="Tag" hidden></select>
+    <select id="sortSel" aria-label="Sort by">
+      <option value="title">Title</option>
+      <option value="played">Last played</option>
+      <option value="added">Recently added</option>
+    </select>
     <button id="foldersBtn" hidden>Folders</button>
   </header>
   <div class="grid" id="grid"></div>
@@ -83,9 +95,10 @@
     <div id="gCover"></div>
     <dl id="gFacts"></dl>
     <div class="warnbox" id="gWarn" hidden></div>
+    <form class="field tagform" id="tagForm" hidden><input type="text" id="tagInput" placeholder="Tags, separated by commas" aria-label="Tags"><button>Save tags</button></form>
     <div class="msg" id="gMsg"></div>
   </div>
-  <div class="dlg-foot"><span class="note">Opens in a new tab. Your saves are kept on this computer's server.</span><button class="primary" id="gPlay">Play</button></div>
+  <div class="dlg-foot"><span class="note">Opens in a new tab. Your saves are kept on this computer's server.</span><span><button id="gFav" aria-pressed="false">☆ Favourite</button> <button class="primary" id="gPlay">Play</button></span></div>
 </dialog>
 
 <dialog id="rootsDlg" aria-labelledby="rTitle">
@@ -112,6 +125,20 @@ async function api(path, body) {
 }
 
 let st = { games: [], games_roots: [], games_can: {} }, open = null, drawn = "";
+// Per-browser view choices (sort, favourites only, tag), never anything that matters.
+const store = {
+  get(k) { try { return localStorage.getItem("rpgm." + k) || ""; } catch { return ""; } },
+  set(k, v) { try { v ? localStorage.setItem("rpgm." + k, v) : localStorage.removeItem("rpgm." + k); } catch {} },
+};
+let favOnly = store.get("fav") === "1", tagOnly = store.get("tag");
+$("sortSel").value = ["title", "played", "added"].includes(store.get("sort")) ? store.get("sort") : "title";
+function played(s) {
+  if (!s) return "";
+  if (s < 60) return "under a minute";
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h ? `${h} h ${m} min` : `${m} min`;
+}
+function when(t) { return t ? new Date(t * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : ""; }
 const ENGINE = { mv: "MV", mz: "MZ" };
 function placeholder(g) { return `<div class="ph" aria-hidden="true">${esc((g.title || "?").trim().charAt(0).toUpperCase())}</div>`; }
 function coverHTML(g) {
@@ -124,26 +151,48 @@ document.addEventListener("error", e => {
   const g = st.games.find(x => x.id === +img.dataset.id);
   img.outerHTML = placeholder(g || { title: "?" });
 }, true);
+function renderTags() {
+  const all = [...new Set(st.games.flatMap(g => g.tags || []))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true }));
+  if (tagOnly && !all.includes(tagOnly)) { tagOnly = ""; store.set("tag", ""); }
+  const html = `<option value="">All tags</option>` + all.map(x => `<option>${esc(x)}</option>`).join("");
+  if ($("tagSel").dataset.html !== html) { $("tagSel").innerHTML = html; $("tagSel").dataset.html = html; }
+  $("tagSel").value = tagOnly;
+  $("tagSel").hidden = !all.length;
+}
+function sorted(list) {
+  const by = $("sortSel").value;
+  if (by === "played") return [...list].sort((a, b) => (b.last_played_at || 0) - (a.last_played_at || 0));
+  if (by === "added") return [...list].sort((a, b) => b.id - a.id);
+  return list;  // the server sends them by title
+}
 function render() {
   const words = $("q").value.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = st.games.filter(g => words.every(w => g.title.toLowerCase().includes(w)));
+  renderTags();
+  $("favBtn").setAttribute("aria-pressed", String(favOnly));
+  const list = sorted(st.games.filter(g =>
+    (!favOnly || g.favourite) && (!tagOnly || (g.tags || []).includes(tagOnly)) &&
+    words.every(w => g.title.toLowerCase().includes(w) || (g.tags || []).some(x => x.toLowerCase().includes(w)))));
   const key = JSON.stringify([list, st.games_can]);
   $("foldersBtn").hidden = !st.games_can.manage;
   if (key === drawn) return;
   drawn = key;
   $("grid").innerHTML = list.map(g => `<button class="card" data-id="${g.id}">${coverHTML(g)}<div class="body">
-    <span class="title">${esc(g.title)}</span><span class="chips"><span class="chip">${ENGINE[g.engine] || esc(g.engine)}</span>
+    <span class="title">${g.favourite ? '<span class="star" title="Favourite">★</span> ' : ""}${esc(g.title)}</span><span class="chips"><span class="chip">${ENGINE[g.engine] || esc(g.engine)}</span>
+    ${(g.tags || []).map(x => `<span class="chip tag">${esc(x)}</span>`).join("")}
     ${g.saves ? `<span class="chip">${g.saves} save${g.saves > 1 ? "s" : ""}</span>` : ""}
     ${!g.playable ? '<span class="chip warn">not playable yet</span>' : g.nwjs ? '<span class="chip warn">may not run in a browser</span>' : ""}</span></div></button>`).join("");
   $("empty").hidden = list.length > 0;
   $("empty").textContent = !st.games_can.play ? "You don't have access to the games."
-    : st.games.length ? "No games match." : st.games_can.manage ? "No games yet. Click Folders to add a folder of games." : "No games yet.";
+    : st.games.length ? (favOnly && !st.games.some(g => g.favourite) ? "No favourites yet. Open a game and click Favourite." : "No games match.") : st.games_can.manage ? "No games yet. Click Folders to add a folder of games." : "No games yet.";
 }
 async function refresh() {
   try { st = await api("/api/state"); render(); renderRoots(); }
   catch (e) { say($("msg"), "Lost connection to the server: " + e.message, true); }
 }
 $("q").oninput = render;
+$("favBtn").onclick = () => { favOnly = !favOnly; store.set("fav", favOnly ? "1" : ""); render(); };
+$("tagSel").onchange = () => { tagOnly = $("tagSel").value; store.set("tag", tagOnly); render(); };
+$("sortSel").onchange = () => { store.set("sort", $("sortSel").value === "title" ? "" : $("sortSel").value); render(); };
 
 $("grid").onclick = e => {
   const c = e.target.closest(".card");
@@ -152,10 +201,9 @@ $("grid").onclick = e => {
   if (!open) return;
   $("gTitle").textContent = open.title;
   $("gCover").innerHTML = coverHTML(open);
-  $("gFacts").innerHTML = `<dt>Engine</dt><dd>RPG Maker ${ENGINE[open.engine] || esc(open.engine)}</dd>` +
-    (open.version ? `<dt>Version</dt><dd>${esc(open.version)}</dd>` : "") +
-    `<dt>Your saves</dt><dd>${open.saves || "none yet"}</dd>` +
-    (open.folder ? `<dt>Folder</dt><dd class="mono">${esc(open.folder)}</dd>` : "");
+  showFacts();
+  $("tagForm").hidden = !st.games_can.manage;
+  $("tagInput").value = (open.tags || []).join(", ");
   const warn = !open.playable ? "Only RPG Maker MV and MZ games can be played here."
     : open.nwjs ? "This game's plugins use features of the desktop player (NW.js). It may not work in a browser." : "";
   $("gWarn").hidden = !warn; $("gWarn").textContent = warn;
@@ -163,7 +211,34 @@ $("grid").onclick = e => {
   say($("gMsg"), "");
   $("gameDlg").showModal();
 };
+function showFacts() {
+  $("gFacts").innerHTML = `<dt>Engine</dt><dd>RPG Maker ${ENGINE[open.engine] || esc(open.engine)}</dd>` +
+    (open.version ? `<dt>Version</dt><dd>${esc(open.version)}</dd>` : "") +
+    ((open.tags || []).length ? `<dt>Tags</dt><dd>${open.tags.map(esc).join(", ")}</dd>` : "") +
+    `<dt>Your saves</dt><dd>${open.saves || "none yet"}</dd>` +
+    `<dt>Last played</dt><dd>${when(open.last_played_at) || "never"}</dd>` +
+    (open.play_seconds ? `<dt>Time played</dt><dd>${played(open.play_seconds)}</dd>` : "") +
+    (open.folder ? `<dt>Folder</dt><dd class="mono">${esc(open.folder)}</dd>` : "");
+  $("gFav").setAttribute("aria-pressed", String(!!open.favourite));
+  $("gFav").textContent = open.favourite ? "★ Favourite" : "☆ Favourite";
+}
 $("gClose").onclick = () => $("gameDlg").close();
+$("gFav").onclick = async () => {
+  if (!open) return;
+  const on = !open.favourite;
+  try { await api("/api/games/favourite", { id: open.id, on }); open.favourite = on; showFacts(); drawn = ""; render(); say($("gMsg"), on ? "Added to your favourites." : "Removed from your favourites."); }
+  catch (e) { say($("gMsg"), e.message, true); }
+};
+$("tagForm").onsubmit = async e => {
+  e.preventDefault();
+  if (!open) return;
+  const tags = $("tagInput").value.split(",").map(x => x.trim()).filter(Boolean);
+  try {
+    const r = await api("/api/games/tags", { id: open.id, tags });
+    open.tags = r.tags; $("tagInput").value = r.tags.join(", "); showFacts(); drawn = ""; render();
+    say($("gMsg"), r.tags.length ? "Saved the tags. Everyone sees them." : "Removed the tags.");
+  } catch (err) { say($("gMsg"), err.message, true); }
+};
 const LOOPBACK = ["127.0.0.1", "localhost"];
 $("gPlay").onclick = async () => {
   if (!open) return;
@@ -179,6 +254,7 @@ $("gPlay").onclick = async () => {
     const url = `http://${host}:${p.port}${p.path}`;
     if (tab) { tab.opener = null; tab.location.href = url; } else location.href = url;
     $("gameDlg").close();
+    refresh();  // last played
   } catch (e) { if (tab) tab.close(); say($("gMsg"), e.message, true); }
 };
 

@@ -4,6 +4,10 @@ Each release has a `## <version>` section. The release pipeline publishes that s
 
 ## Unreleased
 
+- **Favourites, last played and time played**, per user: a star in the game dialog, a **★ Favourites** filter, and sorting by title, last played or recently added. Time played comes from a small script in the game's page (`clock.js`) that reports every minute while the page is visible; the server never credits more than the time that really passed.
+- **Tags**, shared and set by managers (`games.manage`) in the game dialog; a tag filter, and search finds games by tag. New `GamesAPI` actions `favourite` (`games.play`) and `tags` (`games.manage`).
+- Database migrations 4 and 5 (`game_users`, `game_tags`); missing games keep their tags and play data like their saves.
+
 ## 0.2.0
 
 - **RPG Maker MZ games play**, with saves on the server like MV's (`shim_mz.js`). MZ keeps its saves in the browser's IndexedDB; here they go to the server instead, and a save the server refuses shows the game's own "save failed". Checked with the real MZ 1.1.0 engine through `tests/e2e`, which now builds an MZ game too (`make_game.py --mz`).

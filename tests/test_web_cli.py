@@ -93,6 +93,31 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(api_guest.post("play", {"id": gid})[0], 401)
         self.assertEqual(api.post("nope", {})[0], 404)
 
+    def test_favourites_and_tags(self):
+        self.lib.add_root(str(self.dir / "Games"))
+        gid = self.lib.games()[0]["id"]
+        allowed = {"games.play"}
+        api = GamesAPI(self.lib, self.games, user_of=lambda: 7, can=lambda p: p in allowed)
+        self.assertEqual(api.post("favourite", {"id": gid, "on": True}), (200, {"ok": True}))
+        self.assertEqual(api.post("favourite", {"id": 999})[0], 404)
+        self.assertEqual(api.post("tags", {"id": gid, "tags": ["x"]})[0], 403)  # managers only
+        allowed.add("games.manage")
+        self.assertEqual(
+            api.post("tags", {"id": gid, "tags": ["x", "X", " y "]}), (200, {"tags": ["x", "y"]})
+        )
+        with self.assertRaises(ValueError):
+            api.post("tags", {"id": gid, "tags": "x"})
+        api.post("play", {"id": gid})
+        g = next(g for g in api.state()["games"] if g["id"] == gid)
+        self.assertEqual((g["favourite"], g["tags"], g["play_seconds"]), (True, ["x", "y"], 0))
+        self.assertIsNotNone(g["last_played_at"])
+        other = GamesAPI(self.lib, self.games, user_of=lambda: 8, can=lambda p: True)
+        g = next(g for g in other.state()["games"] if g["id"] == gid)
+        self.assertEqual((g["favourite"], g["tags"], g["last_played_at"]), (False, ["x", "y"], None))
+        guest = GamesAPI(self.lib, self.games, user_of=lambda: None, can=lambda p: True)
+        self.assertEqual(guest.post("favourite", {"id": gid})[0], 401)
+        self.assertFalse(next(g for g in guest.state()["games"] if g["id"] == gid)["favourite"])
+
 
 class CliTests(unittest.TestCase):
     def setUp(self):

@@ -13,6 +13,9 @@ call the library's or a host's APIs as the signed-in user). It runs here, on its
   ``..`` refused. ``Range`` for audio.
 * Every answer: a CSP that keeps the game on this origin, ``Referrer-Policy: no-referrer`` and
   ``Cache-Control: no-store`` (the token is in the URL). Nothing is logged: paths carry tokens.
+* Play time: ``clock.js`` (put before the save script) posts ``…/__rpgm/played`` ``{seconds}``
+  every minute while the game's page is visible. The server credits at most the time that really
+  passed since that token's last report, so a game can only inflate its own user's number for it.
 * Saves: ``GET …/__rpgm/saves``, ``POST …/__rpgm/save`` ``{id, data}`` and ``…/__rpgm/remove``
   ``{id}``, JSON only, from this origin only. The save script for the game's engine
   (``shim_mv.js`` or ``shim_mz.js``) is put before the game's ``main.js``.
@@ -32,6 +35,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 SHIMS = {engine: (Path(__file__).parent / f"shim_{engine}.js").read_bytes() for engine in ("mv", "mz")}
+CLOCK = (Path(__file__).parent / "clock.js").read_bytes()
 TOKEN_TTL = 12 * 3600  # seconds a play token lasts without use
 TOKENS_MAX = 1000
 POST_MAX = 10 * 1024 * 1024
@@ -83,6 +87,7 @@ class Tokens:
         self.ttl = ttl
         self._lock = threading.Lock()
         self._tokens: dict[str, tuple[int, int, float]] = {}
+        self._reported: dict[str, float] = {}  # token -> when play time was last credited
 
     def mint(self, user_id: int, game_id: int) -> str:
         token = secrets.token_urlsafe(24)
@@ -94,8 +99,23 @@ class Tokens:
                     : len(self._tokens) // 10 + 1
                 ]:
                     del self._tokens[t]
+            self._reported = {t: v for t, v in self._reported.items() if t in self._tokens}
             self._tokens[token] = (int(user_id), int(game_id), now + self.ttl)
+            self._reported[token] = now
         return token
+
+    def credit(self, token: str, seconds) -> int:
+        """Seconds of play to add for a report from ``token``: what the game says, but never more
+        than the time since the token was minted or last reported. Unknown tokens get 0."""
+        if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or seconds != seconds:
+            raise ValueError("seconds must be a number")
+        now = time.monotonic()
+        with self._lock:
+            last = self._reported.get(token)
+            if last is None or token not in self._tokens:
+                return 0
+            self._reported[token] = now
+            return max(0, min(int(seconds), int(now - last + 1)))
 
     def check(self, token: str) -> tuple[int, int] | None:
         """(user, game) for a live token, and its life extended; None otherwise."""
@@ -111,6 +131,7 @@ class Tokens:
     def revoke_game(self, game_id: int) -> None:
         with self._lock:
             self._tokens = {t: v for t, v in self._tokens.items() if v[1] != int(game_id)}
+            self._reported = {t: v for t, v in self._reported.items() if t in self._tokens}
 
 
 def _range(header: str | None, size: int) -> tuple[int, int] | None:
@@ -178,7 +199,7 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
             return host in (f"127.0.0.1:{port}", f"localhost:{port}") or host in extra_hosts
 
         def _target(self):
-            """(user, game, game folder, path inside it) for /play/<token>/<path>, or None after
+            """(user, game id, game, path inside it, token) for /play/<token>/<path>, or None after
             answering. The token alone decides who and which game."""
             if not self._host_ok():
                 self._error(HTTPStatus.FORBIDDEN, "forbidden")
@@ -199,7 +220,7 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
             except KeyError:
                 self._error(HTTPStatus.NOT_FOUND, "that game is gone from the library")
                 return None
-            return who[0], who[1], game, unquote(parts[3])
+            return who[0], who[1], game, unquote(parts[3]), parts[2]
 
         # ---------------------------------------------------------------- GET
         def do_HEAD(self) -> None:
@@ -209,7 +230,7 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
             t = self._target()
             if t is None:
                 return
-            user, game_id, game, rel = t
+            user, game_id, game, rel, _token = t
             if rel == "__rpgm/saves":
                 return self._json(library.saves(user, game_id))
             if rel == "__rpgm/shim.js":
@@ -217,6 +238,8 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
                 if shim is None:
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
                 return self._send(200, shim, TYPES[".js"])
+            if rel == "__rpgm/clock.js":
+                return self._send(200, CLOCK, TYPES[".js"])
             self._file(Path(game["path"]), rel or "index.html")
 
         def _file(self, root: Path, rel: str) -> None:
@@ -231,7 +254,7 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
             )
             if f == root / "index.html":
                 body = f.read_bytes()
-                tag = b'<script src="__rpgm/shim.js"></script>'
+                tag = b'<script src="__rpgm/clock.js"></script><script src="__rpgm/shim.js"></script>'
                 body, n = MAIN_JS.subn(lambda m: tag + m.group(0), body, count=1)
                 if not n:
                     return self._error(HTTPStatus.NOT_FOUND, "this game's index.html doesn't load js/main.js")
@@ -280,7 +303,7 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
             t = self._target()
             if t is None:
                 return
-            user, game_id, _game, rel = t
+            user, game_id, _game, rel, token = t
             try:
                 body = json.loads(raw or b"{}")
                 if not isinstance(body, dict):
@@ -289,6 +312,8 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
                     library.put_save(user, game_id, body.get("id"), body.get("data"))
                 elif rel == "__rpgm/remove":
                     library.remove_save(user, game_id, body.get("id"))
+                elif rel == "__rpgm/played":
+                    library.add_play_time(user, game_id, tokens.credit(token, body.get("seconds")))
                 else:
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
             except ValueError as e:
@@ -352,4 +377,5 @@ class GameServer:
         if not game["playable"]:
             raise ValueError("only RPG Maker MV and MZ games can be played")
         token = self.tokens.mint(user_id, game_id)
+        self.library.mark_played(user_id, game_id)
         return {"token": token, "port": self.port, "path": f"/play/{token}/"}

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from helpers import KEY, PNG, encrypt, make_game
 
-from rpgmshelf.library import SAVES_MAX, Library, decrypt
+from rpgmshelf.library import SAVES_MAX, TAGS_MAX, Library, decrypt
 
 
 class Base(unittest.TestCase):
@@ -161,3 +161,84 @@ class SaveTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PerUserAndTagTests(Base):
+    def setUp(self):
+        super().setUp()
+        make_game(self.games_dir / "A", title="A")
+        make_game(self.games_dir / "B", title="B")
+        self.root = self.lib.add_root(str(self.games_dir))
+        self.a, self.b = (self.by_title()[x]["id"] for x in "AB")
+
+    def test_favourites_and_play_are_per_user(self):
+        self.lib.set_favourite(1, self.a, True)
+        self.lib.mark_played(1, self.a, at=1000.0)
+        self.lib.add_play_time(1, self.a, 90)
+        self.lib.add_play_time(1, self.a, 30)
+        self.lib.add_play_time(1, self.a, -5)  # ignored
+        mine = {g["title"]: g for g in self.lib.games(user_id=1)}
+        self.assertEqual(
+            (mine["A"]["favourite"], mine["A"]["last_played_at"], mine["A"]["play_seconds"]),
+            (True, 1000.0, 120),
+        )
+        self.assertEqual(
+            (mine["B"]["favourite"], mine["B"]["last_played_at"], mine["B"]["play_seconds"]), (False, None, 0)
+        )
+        theirs = {g["title"]: g for g in self.lib.games(user_id=2)}
+        self.assertEqual((theirs["A"]["favourite"], theirs["A"]["play_seconds"]), (False, 0))
+        self.assertFalse(self.by_title()["A"]["favourite"])  # no user: defaults
+        self.lib.set_favourite(1, self.a, False)
+        self.assertFalse(self.lib.games(user_id=1)[0]["favourite"])
+        with self.assertRaises(KeyError):
+            self.lib.set_favourite(1, 999, True)
+
+    def test_tags_are_shared_cleaned_and_searched(self):
+        self.assertEqual(
+            self.lib.set_tags(self.a, ["  Horror ", "short", "horror", "", "Two  words"]),
+            ["Horror", "short", "Two words"],
+        )
+        self.assertEqual(self.lib.games(user_id=1)[0]["tags"], ["Horror", "short", "Two words"])
+        self.assertEqual(self.lib.games(user_id=2)[0]["tags"], ["Horror", "short", "Two words"])
+        self.assertEqual([g["title"] for g in self.lib.games("horr")], ["A"])
+        self.assertEqual(self.lib.set_tags(self.a, []), [])
+        for bad in ("x", [1], ["x" * 41], ["a\x01b"], [str(i) for i in range(TAGS_MAX + 1)]):
+            with self.assertRaises(ValueError):
+                self.lib.set_tags(self.a, bad)
+        with self.assertRaises(KeyError):
+            self.lib.set_tags(999, ["x"])
+
+    def test_missing_game_keeps_its_tags_and_play_data(self):
+        self.lib.set_tags(self.a, ["rpg"])
+        self.lib.set_favourite(1, self.a, True)
+        self.lib.add_play_time(1, self.a, 60)
+        self.lib.remove_root(self.root["id"])
+        self.assertEqual(self.lib.games(user_id=1), [])
+        self.lib.add_root(str(self.games_dir))
+        a = next(g for g in self.lib.games(user_id=1) if g["title"] == "A")
+        self.assertEqual((a["tags"], a["favourite"], a["play_seconds"]), (["rpg"], True, 60))
+
+    def test_an_old_database_upgrades(self):
+        import sqlite3
+
+        from rpgmshelf.library import MIGRATIONS
+
+        old = self.dir / "old.db"
+        db = sqlite3.connect(old)
+        for step in MIGRATIONS[:3]:
+            db.execute(step)
+        db.execute("PRAGMA user_version = 3")
+        db.execute(
+            "INSERT INTO games(folder, path, title, engine, added_at, updated_at) "
+            "VALUES ('/g', '/g', 'G', 'mv', 0, 0)"
+        )
+        db.execute("INSERT INTO saves VALUES (1, 1, 1, 'kept', 0)")
+        db.commit()
+        db.close()
+        lib = Library(old)
+        try:
+            self.assertEqual(lib.saves(1, 1), {"1": "kept"})
+            lib.set_favourite(1, 1, True)
+            lib.set_tags(1, ["t"])
+        finally:
+            lib.close()

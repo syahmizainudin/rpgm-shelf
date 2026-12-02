@@ -42,6 +42,8 @@ A folder with `index.html` and `data/System.json` (a game exported for the web, 
 - **Title:** from `System.json`, else the folder name. **Version:** from `package.json`.
 - **Cover:** the title screen image, decrypted when the game's images are encrypted.
 - **"May not run in a browser":** a plugin uses features of the desktop player (NW.js: `require(`, `nw.gui`, `process.`). The game is still listed and you can try it.
+- **Favourites, last played and time played** are kept for each user: star a game in its dialog, filter with **★ Favourites**, sort by **Last played**. Time played counts while the game's tab is visible.
+- **Tags** are shared: whoever manages the folders sets them in a game's dialog, and everyone can filter by them or find games by them in search.
 - **Missing games keep their saves.** A game whose folder disappears, or whose folder you remove from the library, is hidden, and its saves stay. When the folder is back, the game and its saves are too.
 
 ### Playing
