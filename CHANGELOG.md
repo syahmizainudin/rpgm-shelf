@@ -2,7 +2,7 @@
 
 Each release has a `## <version>` section. The release pipeline publishes that section as the GitHub release notes, and refuses to release a version without one.
 
-## Unreleased
+## 0.4.0
 
 - **Unpack a game zip** into a library folder, from the Game folders dialog or `rpgm-shelf unpack ZIP FOLDER`: the game (at the zip's root, in `www/`, or in one top folder) goes into a new folder named after the zip, never into or over an existing one. Unsafe paths are refused, symlinks skipped, and the size is capped (8 GiB); the zip is kept. New `GamesAPI` action `unpack {path, root}` (`games.manage`).
 
