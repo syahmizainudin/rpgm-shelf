@@ -2,7 +2,7 @@
 
 Each release has a `## <version>` section. The release pipeline publishes that section as the GitHub release notes, and refuses to release a version without one.
 
-## Unreleased
+## 0.3.0
 
 - **Favourites, last played and time played**, per user: a star in the game dialog, a **★ Favourites** filter, and sorting by title, last played or recently added. Time played comes from a small script in the game's page (`clock.js`) that reports every minute while the page is visible; the server never credits more than the time that really passed.
 - **Tags**, shared and set by managers (`games.manage`) in the game dialog; a tag filter, and search finds games by tag. New `GamesAPI` actions `favourite` (`games.play`) and `tags` (`games.manage`).
