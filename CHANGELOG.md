@@ -2,6 +2,10 @@
 
 Each release has a `## <version>` section. The release pipeline publishes that section as the GitHub release notes, and refuses to release a version without one.
 
+## 0.5.0
+
+- **Local saves** (`Library(local_saves=True)`, `rpgm-shelf ui --local-saves`): saves are each game's own `save/` files in the engine's format (MV `fileN.rpgsave`, MZ `fileN.rmmzsave`), shared with desktop play and by every user. Off by default; database saves are untouched and come back when it's off. The games server tells the save scripts through the served `shim.js`; a save folder that is a link is refused (409 on load, 400 on save).
+
 ## 0.4.0
 
 - **Unpack a game zip** into a library folder, from the Game folders dialog or `rpgm-shelf unpack ZIP FOLDER`: the game (at the zip's root, in `www/`, or in one top folder) goes into a new folder named after the zip, never into or over an existing one. Unsafe paths are refused, symlinks skipped, and the size is capped (8 GiB); the zip is kept. New `GamesAPI` action `unpack {path, root}` (`games.manage`).

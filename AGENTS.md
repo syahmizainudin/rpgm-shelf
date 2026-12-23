@@ -37,7 +37,13 @@ These rules are the reason the tool is shaped as it is. Don't weaken one without
 
 ## Never change the user's games
 
-Game folders are only read: no writes, no renames, no deletes, no extracted files next to them. Saves live in the database, never in a game folder.
+Game folders are only read: no writes, no renames, no deletes, no extracted files next to them. Saves live in the database, never in a game folder, with one exception the user asked for: local saves.
+
+**Local saves** (`Library(local_saves=True)`, off by default; harbor's `HARBOR_GAMES_LOCAL_SAVES`): saves are the game's own files in `save/` next to its `index.html` (`game["path"]`), in the engine's format, so desktop (NW.js) play shares them. Every user shares one set. The rules:
+- Write only into `save/`, only names `_local_name` makes (`config`, `global`, `fileN` + `.rpgsave` / `.rmmzsave`). Read only names `_local_id` accepts; other files there (the engine's `_` backups, anything else) are never touched.
+- A `save/` that is a link, or not a folder, is refused. Save files that are links are never read; a write replaces the link itself (`os.replace`), never its target. Write through a temp file in `save/`, never `mkdir(parents=True)`: a game folder that's gone stays gone.
+- Formats (checked against MV corescript and MZ 1.1.0 `rmmz_managers.js`): MV writes `LZString.compressToBase64(json)`, so `shim_mv.js` compresses and decompresses when the server sets `localFiles` (the server swaps `LOCAL_OFF` for `LOCAL_ON` in the served shim; no inline script, the CSP forbids it). MZ writes its zip binary string as UTF-8; `shim_mz.js` is unchanged and the library converts base64 ↔ that. MZ `fileN` is id N + 1, MV `fileN` is id N.
+- Database saves are kept and hidden while it's on. Never copy, move or delete them because of this switch. Tests: `tests/test_local_saves.py`.
 
 The one write into a library folder is `Library.unpack` (a game zip, `games.manage`), and it only ever makes a **new** folder:
 - Named by `unpack_name` from the zip's file name, with ` (2)`, ` (3)`… when taken; the name is claimed with `mkdir` (fails if anything is there), so it never merges into or replaces a file or folder.

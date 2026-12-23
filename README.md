@@ -4,7 +4,7 @@ A library and browser player for RPG Maker MV and MZ games. Point it at a folder
 
 - **MV and MZ games play.** Each engine gets its own save script, so saves go to the server instead of the browser's storage.
 - **Games run on their own server.** A game is JavaScript written by someone else. It runs on a second port, never on the library page, so it can't use the page's sign-in or call its API. See [How games are kept apart](#how-games-are-kept-apart).
-- **Game folders are only read.** Nothing is written into a game's folder. Saves live in rpgm-shelf's database.
+- **Game folders are only read.** Nothing is written into a game's folder. Saves live in rpgm-shelf's database, unless you turn on local saves (below).
 - **Unpack a game zip** into one of your game folders: it goes into a new folder named after the zip, never over anything already there, and the zip is kept. In the page's Game folders dialog, or `rpgm-shelf unpack Game.zip /mnt/d/Games`.
 
 It runs on its own; harbor (a private project) will mount it as a Games tab.
@@ -52,6 +52,8 @@ A folder with `index.html` and `data/System.json` (a game exported for the web, 
 ### Playing
 
 Click a game, then **Play**. It opens in a new tab on the games server. Saving in the game saves to rpgm-shelf, and loading reads from it. If a save can't be stored (the play session ended, the server stopped), the game shows a red note at the top instead of losing it quietly. A play session lasts 12 hours after its last use; after that, reopen the game from the library.
+
+**Local saves** (`rpgm-shelf ui --local-saves`, or `Library(db, local_saves=True)`): saves go to each game's own `save/` folder (next to its `index.html`, so `www/save` for a deployed MV game), as the files the engine itself writes when you play it on the desktop (`file1.rpgsave`, `file0.rmmzsave`…). Browser and desktop play then share them. The trade-offs: every user shares one set of saves per game, rpgm-shelf writes into game folders (only `save/`, only those file names, never through a link out of the game), and saves already in the database aren't shown while it's on (they stay there for when you turn it off).
 
 ## How games are kept apart
 

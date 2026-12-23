@@ -37,4 +37,6 @@ Run it once per engine, each with its own folder (`"$W/games"`, `"$W/mz"`) and a
 
 `webgl: true`, `pos` and `loadedPos` both `[11, 8]`, `notice: null`, `continueEnabled: true`, `cookies: ""`, and `gameReadsLibrary` starting with `blocked`. `serverSaves`: MV `["0", "1"]` (global info, slot 1); MZ `["0", "2"]` (`global`, `file1`: MZ's `fileN` is id N + 1). `browserStore`: MV `"none (MV)"`, MZ `"empty"`. `walked` is wherever the key presses got to. Afterwards `/api/state` shows the game with `last_played_at` set and `play_seconds` above 0 (`clock.js` reports when the page is hidden or closed). A few 404s (images the generated game doesn't include) and `CanvasTextAlign` warnings are expected.
 
+**Local saves** (after changing them): run it again with `ui --local-saves`, a new `--db` and a new game folder. Same result, and the game's `save/` folder holds the engine's own files: MV `file1.rpgsave` and `global.rpgsave`, which the engine's `LZString.decompressFromBase64` turns into JSON (checked 2026-12-23 with MV corescript); MZ `file1.rmmzsave` and `global.rmmzsave`, which `pako.inflate(text, {to: "string"})` reads after `readFileSync(path, {encoding: "utf8"})`, as the engine does.
+
 Without `'unsafe-eval'` in the games server's CSP, `webgl` is `null` and the engine has no renderer: PIXI builds its WebGL code with `new Function`.

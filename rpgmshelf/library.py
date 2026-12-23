@@ -2,9 +2,11 @@
 
 A game is a folder with ``index.html`` and ``data/System.json``, or a deployed NW.js game whose
 ``www/`` holds them. ``js/rpg_core.js`` makes it MV, ``js/rmmz_core.js`` MZ. Game folders are only
-ever read. Saves live in this database, never in a game folder. The one thing written into a
-library folder is a **new** folder made by ``unpack`` from a game zip; nothing is ever written into
-or over a folder that's already there.
+ever read. Saves live in this database, never in a game folder, unless the library is opened with
+``local_saves=True``: then every game's saves are the files in its own ``save/`` folder, in the
+engine's own format, shared by every user (see "local saves" below). The one other thing written
+into a library folder is a **new** folder made by ``unpack`` from a game zip; nothing is ever
+written into or over a folder that's already there.
 
 Per user, a game also has a favourite flag, when it was last played and the time played
 (``game_users``); tags are shared (``game_tags``), set by whoever manages the library.
@@ -15,12 +17,15 @@ back with them when its folder is added or found again.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import os
 import re
 import secrets
 import shutil
 import sqlite3
+import tempfile
 import threading
 import time
 import zipfile
@@ -43,6 +48,9 @@ UNPACK_MAX = 8 * 1024**3  # bytes one zip may unpack to
 UNPACK_FILES_MAX = 100_000  # files in one zip
 UNPACK_NAME_MAX = 100  # characters in the folder name made from a zip's name
 UNSAFE_NAME = re.compile(r'[\x00-\x1f\x7f/\\<>:"|?*]')  # also what Windows drives refuse
+# Local saves: the files the engine itself writes next to index.html when run in NW.js.
+SAVE_EXT = {"mv": ".rpgsave", "mz": ".rmmzsave"}
+SAVE_FILE = re.compile(r"(config|global|file(\d{1,3}))\.(rpgsave|rmmzsave)")
 PLAYABLE = ("mv", "mz")  # engines with a save script (shim_<engine>.js)
 ENCRYPTED_HEADER = bytes.fromhex("5250474d560000000003010000000000")  # corescript Decrypter
 
@@ -231,7 +239,8 @@ def _game_prefix(files: set[tuple[str, ...]]) -> tuple[str, ...]:
 
 
 class Library:
-    def __init__(self, db_path: str | Path):
+    def __init__(self, db_path: str | Path, local_saves: bool = False):
+        self.local_saves = bool(local_saves)
         path = Path(db_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -588,12 +597,19 @@ class Library:
 
     # ------------------------------------------------------------ saves
     def saves(self, user_id: int, game_id: int) -> dict[str, str]:
+        if self.local_saves:
+            return self._local_saves(game_id)
         rows = self._q(
             "SELECT save_id, data FROM saves WHERE user_id = ? AND game_id = ?", (int(user_id), int(game_id))
         )
         return {str(r["save_id"]): r["data"] for r in rows}
 
     def save_count(self, user_id: int, game_id: int) -> int:
+        if self.local_saves:
+            try:
+                return sum(1 for n in self._local_files(game_id) if n > 0)
+            except (KeyError, ValueError):
+                return 0
         return self._q(
             "SELECT count(*) AS n FROM saves WHERE user_id = ? AND game_id = ? AND save_id > 0",
             (int(user_id), int(game_id)),
@@ -615,6 +631,8 @@ class Library:
         n = self._save_id(save_id)
         if not isinstance(data, str) or len(data) > SAVE_MAX:
             raise ValueError(f"a save is text of at most {SAVE_MAX} characters")
+        if self.local_saves:
+            return self._put_local(game_id, n, data)
         with self._lock:
             have = self._db.execute(
                 "SELECT count(*) FROM saves WHERE user_id = ? AND game_id = ? AND save_id != ?",
@@ -631,9 +649,126 @@ class Library:
 
     def remove_save(self, user_id: int, game_id: int, save_id) -> bool:
         n = self._save_id(save_id)
+        if self.local_saves:
+            return self._remove_local(game_id, n)
         return bool(
             self._x(
                 "DELETE FROM saves WHERE user_id = ? AND game_id = ? AND save_id = ?",
                 (int(user_id), int(game_id), n),
             )
         )
+
+    # ------------------------------------------------------------ local saves
+    # With ``local_saves`` a game's saves are the files its engine writes when it runs in NW.js:
+    # ``save/`` next to its index.html (``path``: the www/ folder when there is one), so playing in
+    # the browser and on the desktop share them. One set per game; the user is ignored.
+    #   MV: config.rpgsave (-1), global.rpgsave (0), fileN.rpgsave (N). The text is
+    #       LZString.compressToBase64(json); shim_mv.js compresses and decompresses it.
+    #   MZ: config.rmmzsave (-1), global.rmmzsave (0), fileN.rmmzsave (N + 1). The engine writes its
+    #       zip (a binary string, one byte per character) as UTF-8; shim_mz.js sends it base64.
+    # Only ``save/`` is written, only with these names, never through a link out of the game.
+    def _local_dir(self, game_id) -> tuple[Path, str]:
+        g = self.game(int(game_id))
+        if g["engine"] not in SAVE_EXT:
+            raise ValueError("this game has no save script")
+        try:
+            root = Path(g["path"]).resolve()
+            d = root / "save"
+            bad = d.is_symlink() or (d.exists() and (not d.is_dir() or not d.resolve().is_relative_to(root)))
+        except OSError:
+            raise ValueError("couldn't read the game's save folder") from None
+        if bad:
+            raise ValueError("this game's save folder is a link or not a folder")
+        return d, g["engine"]
+
+    @staticmethod
+    def _local_name(engine: str, n: int) -> str:
+        if n < 0:
+            stem = "config"
+        elif n == 0:
+            stem = "global"
+        else:
+            stem = f"file{n - 1 if engine == 'mz' else n}"
+        return stem + SAVE_EXT[engine]
+
+    @staticmethod
+    def _local_id(engine: str, name: str) -> int | None:
+        m = SAVE_FILE.fullmatch(name)
+        if not m or "." + m.group(3) != SAVE_EXT[engine]:
+            return None
+        if m.group(1) == "config":
+            return -1
+        if m.group(1) == "global":
+            return 0
+        n = int(m.group(2)) + (1 if engine == "mz" else 0)
+        return n if n > 0 and n in SAVE_IDS else None
+
+    def _local_files(self, game_id) -> dict[int, Path]:
+        d, engine = self._local_dir(game_id)
+        out: dict[int, Path] = {}
+        try:
+            if not d.is_dir():
+                return out
+            for f in d.iterdir():
+                n = self._local_id(engine, f.name)
+                if n is not None and not f.is_symlink() and f.is_file():
+                    out[n] = f
+        except OSError:  # unreadable, or the drive is gone: this game only, never the whole list
+            raise ValueError("couldn't read the game's save folder") from None
+        return out
+
+    def _local_saves(self, game_id) -> dict[str, str]:
+        _d, engine = self._local_dir(game_id)
+        out: dict[str, str] = {}
+        for n, f in sorted(self._local_files(game_id).items())[:SAVES_MAX]:
+            try:
+                if f.stat().st_size > 2 * SAVE_MAX:
+                    continue
+                text = f.read_bytes().decode("utf-8")
+                if engine == "mz":
+                    text = base64.b64encode(text.encode("latin-1")).decode("ascii")
+            except (OSError, UnicodeError):
+                continue  # not a save this engine wrote: leave it alone
+            out[str(n)] = text
+        return out
+
+    def _put_local(self, game_id, n: int, data: str) -> None:
+        d, engine = self._local_dir(game_id)
+        if engine == "mz":
+            try:
+                raw = base64.b64decode(data, validate=True)
+            except (binascii.Error, ValueError):
+                raise ValueError("an MZ save is sent base64-encoded") from None
+            body = raw.decode("latin-1").encode("utf-8")
+        else:
+            if not re.fullmatch(r"[A-Za-z0-9+/=]*", data):
+                raise ValueError("an MV save is sent compressed (LZString base64)")
+            body = data.encode("ascii")
+        name = self._local_name(engine, n)
+        with self._lock:
+            if len(set(self._local_files(game_id)) - {n}) >= SAVES_MAX:
+                raise ValueError(f"at most {SAVES_MAX} save files per game")
+            try:
+                d.mkdir(exist_ok=True)  # not parents: a game folder that's gone stays gone
+                fd, tmp = tempfile.mkstemp(prefix=".rpgm-", suffix=".tmp", dir=d)
+                try:
+                    with os.fdopen(fd, "wb") as fh:
+                        fh.write(body)
+                    os.chmod(tmp, 0o644)
+                    os.replace(tmp, d / name)  # replaces a link itself, never what it points at
+                except BaseException:
+                    Path(tmp).unlink(missing_ok=True)
+                    raise
+            except OSError:
+                raise ValueError("couldn't write the save file in the game's folder") from None
+
+    def _remove_local(self, game_id, n: int) -> bool:
+        d, engine = self._local_dir(game_id)
+        with self._lock:
+            try:
+                (d / self._local_name(engine, n)).unlink()
+            except FileNotFoundError:
+                return False
+            except OSError:
+                raise ValueError("couldn't remove the save file in the game's folder") from None
+        return True

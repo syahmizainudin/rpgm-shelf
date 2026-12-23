@@ -35,6 +35,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     u.add_argument("--open", action="store_true", help="open it in a browser")
     u.add_argument("--no-scan", action="store_true", help="don't rescan the folders at start-up")
+    u.add_argument(
+        "--local-saves",
+        action="store_true",
+        help="keep saves in each game's own save/ folder, shared with desktop play and by every user",
+    )
     a = sub.add_parser("add", help="add a folder of games and scan it")
     a.add_argument("folder")
     z = sub.add_parser("unpack", help="unpack a game zip into a new folder in a game folder")
@@ -53,7 +58,7 @@ def _counts(c: dict) -> str:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        lib = Library(args.db)
+        lib = Library(args.db, local_saves=getattr(args, "local_saves", False))
     except OSError as e:
         print(f"rpgm-shelf: cannot open {args.db}: {e}", file=sys.stderr)
         return 2

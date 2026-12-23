@@ -18,7 +18,8 @@ call the library's or a host's APIs as the signed-in user). It runs here, on its
   passed since that token's last report, so a game can only inflate its own user's number for it.
 * Saves: ``GET …/__rpgm/saves``, ``POST …/__rpgm/save`` ``{id, data}`` and ``…/__rpgm/remove``
   ``{id}``, JSON only, from this origin only. The save script for the game's engine
-  (``shim_mv.js`` or ``shim_mz.js``) is put before the game's ``main.js``.
+  (``shim_mv.js`` or ``shim_mz.js``) is put before the game's ``main.js``. With the library's
+  ``local_saves`` the same endpoints read and write the game's own ``save/`` files instead.
 """
 
 from __future__ import annotations
@@ -36,6 +37,10 @@ from urllib.parse import unquote, urlsplit
 
 SHIMS = {engine: (Path(__file__).parent / f"shim_{engine}.js").read_bytes() for engine in ("mv", "mz")}
 CLOCK = (Path(__file__).parent / "clock.js").read_bytes()
+# A library with ``local_saves`` keeps saves in the engine's own files; the save scripts are told
+# by this one line (MV then compresses as the engine does). No inline script: the CSP forbids it.
+LOCAL_OFF, LOCAL_ON = b"var localFiles = false;", b"var localFiles = true;"
+assert all(LOCAL_OFF in shim for shim in SHIMS.values())
 TOKEN_TTL = 12 * 3600  # seconds a play token lasts without use
 TOKENS_MAX = 1000
 POST_MAX = 10 * 1024 * 1024
@@ -232,11 +237,16 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
                 return
             user, game_id, game, rel, _token = t
             if rel == "__rpgm/saves":
-                return self._json(library.saves(user, game_id))
+                try:
+                    return self._json(library.saves(user, game_id))
+                except (KeyError, ValueError) as e:
+                    return self._error(HTTPStatus.CONFLICT, str(e).strip("'"))
             if rel == "__rpgm/shim.js":
                 shim = SHIMS.get(game["engine"])
                 if shim is None:
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
+                if getattr(library, "local_saves", False):
+                    shim = shim.replace(LOCAL_OFF, LOCAL_ON, 1)
                 return self._send(200, shim, TYPES[".js"])
             if rel == "__rpgm/clock.js":
                 return self._send(200, CLOCK, TYPES[".js"])
@@ -318,6 +328,8 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
                     return self._error(HTTPStatus.NOT_FOUND, "not found")
             except ValueError as e:
                 return self._error(HTTPStatus.BAD_REQUEST, str(e))
+            except KeyError:
+                return self._error(HTTPStatus.NOT_FOUND, "that game is gone from the library")
             self._json({"ok": True})
 
         def do_PUT(self) -> None:

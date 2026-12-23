@@ -8,9 +8,12 @@
  * where the zip goes changes. Save names map to the library's save ids:
  *   "config" -> -1, "global" -> 0, "fileN" -> N + 1 ("file0" is the autosave).
  * The zip is a binary string; it is stored base64-encoded. A failed save rejects, so the game
- * shows its own "save failed" and doesn't list a slot that isn't on the server. */
+ * shows its own "save failed" and doesn't list a slot that isn't on the server.
+ * localFiles (set by the server: saves are the game's own save/*.rmmzsave files) changes nothing
+ * here; the server turns the zip into the engine's file format. */
 (function () {
   "use strict";
+  var localFiles = false;
   var base = location.pathname.replace(/[^/]*$/, "") + "__rpgm/";
   var cache = {}, loaded = null, failed = null, patched = false;
 
