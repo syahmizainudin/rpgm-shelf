@@ -2,6 +2,10 @@
 
 Each release has a `## <version>` section. The release pipeline publishes that section as the GitHub release notes, and refuses to release a version without one.
 
+## Unreleased
+
+- **An address for a game:** `#game/<id>` on the library page shows that game's details, ready to play. A game that is gone says so.
+
 ## 0.5.0
 
 - **Local saves** (`Library(local_saves=True)`, `rpgm-shelf ui --local-saves`): saves are each game's own `save/` files in the engine's format (MV `fileN.rpgsave`, MZ `fileN.rmmzsave`), shared with desktop play and by every user. Off by default; database saves are untouched and come back when it's off. The games server tells the save scripts through the served `shim.js`; a save folder that is a link is refused (409 on load, 400 on save).

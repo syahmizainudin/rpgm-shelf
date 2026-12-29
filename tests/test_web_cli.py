@@ -50,6 +50,7 @@ class ApiTests(unittest.TestCase):
     def test_page_state_and_play(self):
         status, page = self.req("GET", "/")
         self.assertIn(b"<title>Games</title>", page)
+        self.assertIn(rb"location.hash.match(/^#game\/(\d+)$/)", page)  # harbor opens games with it
         status, root = self.req("POST", "/api/games/add-root", {"path": str(self.dir / "Games")})
         self.assertEqual((status, root["games"]), (200, 2))
         st = self.req("GET", "/api/state")[1]

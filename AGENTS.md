@@ -60,6 +60,8 @@ One SQLite connection (`check_same_thread=False`) behind an `RLock`, WAL, foreig
 
 ## The page
 
+`#game/<id>` shows that game's dialog and is then removed from the address (harbor's Home tab uses it). It must never start the game: Play stays a click, since it mints a token and opens a tab.
+
 Plain JS, no CDN, works offline and in dark mode; colours only through the `:root` tokens (the same as harbor's `docs/design.md`). It opens games under the other loopback name than its own (`localhost` / `127.0.0.1`), so the two origins don't share cookies. `/api/state` keys: `games`, `games_roots`, `games_can`. A host withholds things through `GamesAPI(user_of=, can=)`: `games.play`, `games.manage`; a game's `folder` (a server path) is only sent to managers.
 
 ## Testing

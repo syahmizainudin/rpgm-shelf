@@ -51,7 +51,7 @@ A folder with `index.html` and `data/System.json` (a game exported for the web, 
 
 ### Playing
 
-Click a game, then **Play**. It opens in a new tab on the games server. Saving in the game saves to rpgm-shelf, and loading reads from it. If a save can't be stored (the play session ended, the server stopped), the game shows a red note at the top instead of losing it quietly. A play session lasts 12 hours after its last use; after that, reopen the game from the library.
+Click a game, then **Play** (the address `#game/<id>` shows a game's details directly). It opens in a new tab on the games server. Saving in the game saves to rpgm-shelf, and loading reads from it. If a save can't be stored (the play session ended, the server stopped), the game shows a red note at the top instead of losing it quietly. A play session lasts 12 hours after its last use; after that, reopen the game from the library.
 
 **Local saves** (`rpgm-shelf ui --local-saves`, or `Library(db, local_saves=True)`): saves go to each game's own `save/` folder (next to its `index.html`, so `www/save` for a deployed MV game), as the files the engine itself writes when you play it on the desktop (`file1.rpgsave`, `file0.rmmzsave`…). Browser and desktop play then share them. The trade-offs: every user shares one set of saves per game, rpgm-shelf writes into game folders (only `save/`, only those file names, never through a link out of the game), and saves already in the database aren't shown while it's on (they stay there for when you turn it off).
 

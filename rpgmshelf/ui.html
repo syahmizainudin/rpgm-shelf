@@ -191,8 +191,8 @@ function render() {
     : st.games.length ? (favOnly && !st.games.some(g => g.favourite) ? "No favourites yet. Open a game and click Favourite." : "No games match.") : st.games_can.manage ? "No games yet. Click Folders to add a folder of games." : "No games yet.";
 }
 async function refresh() {
-  try { st = await api("/api/state"); render(); renderRoots(); }
-  catch (e) { say($("msg"), "Lost connection to the server: " + e.message, true); }
+  try { st = await api("/api/state"); render(); renderRoots(); return true; }
+  catch (e) { say($("msg"), "Lost connection to the server: " + e.message, true); return false; }
 }
 $("q").oninput = render;
 $("favBtn").onclick = () => { favOnly = !favOnly; store.set("fav", favOnly ? "1" : ""); render(); };
@@ -202,8 +202,11 @@ $("sortSel").onchange = () => { store.set("sort", $("sortSel").value === "title"
 $("grid").onclick = e => {
   const c = e.target.closest(".card");
   if (!c) return;
-  open = st.games.find(g => g.id === +c.dataset.id);
-  if (!open) return;
+  showGame(st.games.find(g => g.id === +c.dataset.id));
+};
+function showGame(g) {
+  if (!g) return;
+  open = g;
   $("gTitle").textContent = open.title;
   $("gCover").innerHTML = coverHTML(open);
   showFacts();
@@ -214,8 +217,18 @@ $("grid").onclick = e => {
   $("gWarn").hidden = !warn; $("gWarn").textContent = warn;
   $("gPlay").disabled = !open.playable;
   say($("gMsg"), "");
-  $("gameDlg").showModal();
-};
+  if (!$("gameDlg").open) $("gameDlg").showModal();
+}
+// "#game/<id>" shows that game's details, for a link or a host page; Play is still a click. It is used
+// once and leaves the address, so the same link works again.
+async function start() {
+  const m = location.hash.match(/^#game\/(\d+)$/);
+  if (m) { history.replaceState(null, "", location.pathname + location.search); say($("msg"), ""); }
+  if (!(await refresh()) || !m) return;
+  const g = st.games.find(x => x.id === +m[1]);
+  if (g) showGame(g); else say($("msg"), "That game isn't in the library.", true);
+}
+window.addEventListener("hashchange", () => { if (location.hash) start(); });
 function showFacts() {
   $("gFacts").innerHTML = `<dt>Engine</dt><dd>RPG Maker ${ENGINE[open.engine] || esc(open.engine)}</dd>` +
     (open.version ? `<dt>Version</dt><dd>${esc(open.version)}</dd>` : "") +
@@ -306,7 +319,7 @@ $("rScan").onclick = async () => {
   catch (err) { say($("rMsg"), err.message, true); }
 };
 
-refresh();
+start();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]")) refresh(); }, 15000);
 </script>
