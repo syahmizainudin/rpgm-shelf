@@ -2,7 +2,7 @@
 
 Each release has a `## <version>` section. The release pipeline publishes that section as the GitHub release notes, and refuses to release a version without one.
 
-## Unreleased
+## 0.6.0
 
 - **An address for a game:** `#game/<id>` on the library page shows that game's details, ready to play. A game that is gone says so.
 
