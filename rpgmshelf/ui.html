@@ -260,16 +260,19 @@ $("tagForm").onsubmit = async e => {
 const LOOPBACK = ["127.0.0.1", "localhost"];
 $("gPlay").onclick = async () => {
   if (!open) return;
-  // The games server listens on this computer only (127.0.0.1).
-  if (!LOOPBACK.includes(location.hostname))
-    return say($("gMsg"), "Games can only be played on the computer running the server, for now.", true);
+  // The games server listens on 127.0.0.1; from another device it needs its own HTTPS address.
+  const here = LOOPBACK.includes(location.hostname);
+  if (!here && !st.games_remote)
+    return say($("gMsg"), "Games can only be played on the computer running the server. To play from here, the server needs a games address (see its README).", true);
   // Open the tab first (in the click), then point it at the game once the server has a token.
   const tab = window.open("about:blank", "_blank");
   try {
     const p = await api("/api/games/play", { id: open.id });
     // The other loopback name, so the game's origin doesn't share this page's cookies.
     const host = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
-    const url = `http://${host}:${p.port}${p.path}`;
+    const url = here ? `http://${host}:${p.port}${p.path}` : p.url;
+    // Never at this page's own address: the game's code could then act as you.
+    if (new URL(url).origin === location.origin) throw new Error("The games address is the same as this page's. It needs its own port or name.");
     if (tab) { tab.opener = null; tab.location.href = url; } else location.href = url;
     $("gameDlg").close();
     refresh();  // last played

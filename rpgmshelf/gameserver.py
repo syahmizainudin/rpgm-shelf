@@ -20,6 +20,9 @@ call the library's or a host's APIs as the signed-in user). It runs here, on its
   ``{id}``, JSON only, from this origin only. The save script for the game's engine
   (``shim_mv.js`` or ``shim_mz.js``) is put before the game's ``main.js``. With the library's
   ``local_saves`` the same endpoints read and write the game's own ``save/`` files instead.
+* Other devices (``public_url``): the server still listens on 127.0.0.1 only, and an HTTPS proxy on
+  this computer passes requests on. That adds one exact address to the Host and Origin checks.
+  Forwarding and identity headers are never read: the token alone decides, as for cookies.
 """
 
 from __future__ import annotations
@@ -45,6 +48,8 @@ TOKEN_TTL = 12 * 3600  # seconds a play token lasts without use
 TOKENS_MAX = 1000
 POST_MAX = 10 * 1024 * 1024
 CHUNK = 256 * 1024
+DRAIN_MAX = 64 * 1024  # a refused POST's body is read only up to this, so the answer gets through
+IDLE = 60  # seconds a connection may stall
 MAIN_JS = re.compile(rb"""<script\b[^>]*\bsrc\s*=\s*["']?js/main\.js["']?[^>]*>""", re.I)
 TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -83,6 +88,21 @@ def csp(frame_ancestors: str) -> str:
         "connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; "
         f"form-action 'none'; frame-ancestors {frame_ancestors}"
     )
+
+
+def public_origin(url: str) -> str:
+    """The address other devices open games at, as browsers write it in ``Origin``: ``https://``,
+    host and port (443 left out), nothing else. ValueError for anything that isn't that."""
+    parts = urlsplit(url.strip())
+    try:
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        host = port = None
+    plain = parts.path in ("", "/") and not (parts.query or parts.fragment or "@" in parts.netloc)
+    if parts.scheme != "https" or not host or not plain or port == 0 or not re.fullmatch(r"[\w.:-]+", host):
+        raise ValueError("must be an https:// address with only a host and port")
+    host = f"[{host}]" if ":" in host else host.rstrip(".")
+    return f"https://{host}" + (f":{port}" if port and port != 443 else "")
 
 
 class Tokens:
@@ -156,8 +176,12 @@ def _range(header: str | None, size: int) -> tuple[int, int] | None:
     return start, min(end, size - 1)
 
 
-def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none'", allowed_hosts=()):
-    """The request handler. ``port_of()`` gives the port listened on (known after binding)."""
+def make_handler(
+    library, tokens: Tokens, port_of, frame_ancestors: str = "'none'", allowed_hosts=(), public: str = ""
+):
+    """The request handler. ``port_of()`` gives the port listened on (known after binding);
+    ``public`` is ``public_origin``'s answer, or "" for this computer only."""
+    public_host = public.partition("://")[2]
     policy = csp(frame_ancestors)
     extra_hosts = {h.lower() for h in allowed_hosts}
 
@@ -165,6 +189,7 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
         server_version = "rpgm-shelf"
         sys_version = ""
         protocol_version = "HTTP/1.1"
+        timeout = IDLE
 
         def log_message(self, *args) -> None:  # paths carry play tokens: log nothing
             pass
@@ -182,6 +207,8 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            if self.close_connection:
+                self.send_header("Connection", "close")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -201,7 +228,22 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
         def _host_ok(self) -> bool:
             host = self.headers.get("Host", "").lower()
             port = port_of()
-            return host in (f"127.0.0.1:{port}", f"localhost:{port}") or host in extra_hosts
+            return (
+                host in (f"127.0.0.1:{port}", f"localhost:{port}")
+                or host in extra_hosts
+                or self._is_public(host)
+            )
+
+        def _is_public(self, host: str) -> bool:
+            return bool(public_host) and host in (public_host, f"{public_host}:443")
+
+        def _origin_ok(self) -> bool:
+            """A POST's ``Origin``, when sent, is this server at the address it was asked by."""
+            origin = self.headers.get("Origin")
+            if origin is None:
+                return True
+            host = self.headers.get("Host", "").lower()
+            return origin.lower() == (public if self._is_public(host) else f"http://{host}")
 
         def _target(self):
             """(user, game id, game, path inside it, token) for /play/<token>/<path>, or None after
@@ -298,22 +340,30 @@ def make_handler(library, tokens: Tokens, port_of, frame_ancestors: str = "'none
 
         # ---------------------------------------------------------------- POST
         def do_POST(self) -> None:
-            origin = self.headers.get("Origin")
-            if origin is not None and origin.lower() != f"http://{self.headers.get('Host', '').lower()}":
-                return self._error(HTTPStatus.FORBIDDEN, "forbidden")
-            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
-                return self._error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "JSON only")
+            # Everything is checked before a large body is read: through ``public_url`` other devices
+            # can connect. A refusal closes the connection, so an unread body can't be taken for the
+            # next request.
+            keep, self.close_connection = self.close_connection, True
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
+                length = -1
+            if length < 0:
                 return self._error(HTTPStatus.BAD_REQUEST, "bad length")
+            raw = self.rfile.read(length) if length <= DRAIN_MAX else None
+            if not self._origin_ok():
+                return self._error(HTTPStatus.FORBIDDEN, "forbidden")
+            if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
+                return self._error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "JSON only")
             if length > POST_MAX:
                 return self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "that save is too big")
-            raw = self.rfile.read(length) if length > 0 else b""
             t = self._target()
             if t is None:
                 return
             user, game_id, _game, rel, token = t
+            if raw is None:
+                raw = self.rfile.read(length)
+            self.close_connection = keep
             try:
                 body = json.loads(raw or b"{}")
                 if not isinstance(body, dict):
@@ -351,7 +401,9 @@ class _Server(ThreadingHTTPServer):
 class GameServer:
     """The games server on 127.0.0.1 (``port`` 0 picks a free one). ``frame_ancestors`` is the CSP
     value for who may frame the player: "'none'" standalone (games open in their own tab), or a
-    host's page origin when it frames them."""
+    host's page origin when it frames them. ``public_url`` is the HTTPS address a proxy on this
+    computer serves this server at, for playing from other devices (``public_origin``); it must not
+    be the library page's own address, or a game would run as the page."""
 
     def __init__(
         self,
@@ -361,12 +413,16 @@ class GameServer:
         frame_ancestors: str = "'none'",
         allowed_hosts=(),
         tokens: Tokens | None = None,
+        public_url: str = "",
     ):
         self.library = library
+        self.public_url = public_origin(public_url) if public_url else ""
         self.tokens = tokens or Tokens()
         self.httpd = _Server(
             ("127.0.0.1", port),
-            make_handler(library, self.tokens, lambda: self.port, frame_ancestors, allowed_hosts),
+            make_handler(
+                library, self.tokens, lambda: self.port, frame_ancestors, allowed_hosts, self.public_url
+            ),
         )
         self._thread: threading.Thread | None = None
 
@@ -384,10 +440,13 @@ class GameServer:
         self.httpd.server_close()
 
     def play(self, user_id: int, game_id: int) -> dict:
-        """A token for one user and game, and the path to open on this server."""
+        """A token for one user and game, and the path to open on this server; with ``public_url``,
+        also the address to open from another device."""
         game = self.library.game(game_id)  # KeyError when it isn't there
         if not game["playable"]:
             raise ValueError("only RPG Maker MV and MZ games can be played")
         token = self.tokens.mint(user_id, game_id)
         self.library.mark_played(user_id, game_id)
-        return {"token": token, "port": self.port, "path": f"/play/{token}/"}
+        path = f"/play/{token}/"
+        remote = {"url": self.public_url + path} if self.public_url else {}
+        return {"token": token, "port": self.port, "path": path, **remote}

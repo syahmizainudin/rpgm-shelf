@@ -58,6 +58,7 @@ class GamesAPI:
             "games": games,
             "games_roots": self.lib.roots() if can_manage else [],
             "games_can": {"play": can_play, "manage": can_manage},
+            "games_remote": can_play and bool(getattr(self.games, "public_url", "")),
         }
 
     def get(self, action: str, query: dict):

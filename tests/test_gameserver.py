@@ -5,6 +5,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import tempfile
 import time
 import unittest
@@ -13,7 +14,7 @@ from pathlib import Path
 
 from helpers import make_game
 
-from rpgmshelf.gameserver import GameServer, Tokens
+from rpgmshelf.gameserver import DRAIN_MAX, GameServer, Tokens, public_origin
 from rpgmshelf.library import Library
 
 
@@ -222,6 +223,108 @@ class SaveTests(Base):
         self.assertEqual(self.req("POST", "/play/nope/__rpgm/save", {"id": 1, "data": "d"})[0], 401)
         self.assertEqual(self.req("POST", f"/play/{t}/js/main.js", {"id": 1})[0], 404)
         self.assertEqual(self.req("PUT", url, {"id": 1})[0], 405)
+
+
+class PublicAddressTests(Base):
+    """``public_url``: other devices, through an HTTPS proxy on this computer."""
+
+    HOST = "my-pc.tail1234.ts.net:8443"
+
+    def setUp(self):
+        super().setUp()
+        self.games.stop()
+        self.games = GameServer(self.lib, public_url=f"https://{self.HOST}/").start()
+        self.port = self.games.port
+
+    def test_public_origin(self):
+        for url, origin in (
+            ("https://My-PC.tail1234.ts.net:8443/", "https://my-pc.tail1234.ts.net:8443"),
+            ("https://games.lan:443", "https://games.lan"),
+            ("https://games.lan.", "https://games.lan"),
+            ("https://[fd7a::1]:8443", "https://[fd7a::1]:8443"),
+        ):
+            self.assertEqual(public_origin(url), origin)
+        for bad in (
+            "http://x.lan",
+            "x.lan:8443",
+            "https://",
+            "https://x.lan/games",
+            "https://x.lan?a=1",
+            "https://x.lan#a",
+            "https://me:pw@x.lan",
+            "https://x.lan:99999",
+            "https://x.lan:0",
+            "https://a b.lan",
+            "https://x.lan;script-src",
+        ):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                public_origin(bad)
+
+    def test_play_gives_both_addresses(self):
+        p = self.games.play(1, self.ids["A"])
+        self.assertEqual(p["url"], f"https://{self.HOST}{p['path']}")
+        self.assertEqual(self.games.httpd.server_address[0], "127.0.0.1")  # still this computer only
+        self.assertNotIn("url", GameServer.play(mock.Mock(public_url="", library=self.lib), 1, self.ids["A"]))
+
+    def test_only_that_address(self):
+        t = self.token()
+        self.assertEqual(self.req("GET", f"/play/{t}/", host=self.HOST)[0], 200)
+        self.assertEqual(self.req("GET", f"/play/{t}/")[0], 200)
+        for host in ("my-pc.tail1234.ts.net", "my-pc.tail1234.ts.net:443", "evil.example:8443"):
+            self.assertEqual(self.req("GET", f"/play/{t}/", host=host)[0], 403, host)
+
+    def test_saves_only_from_that_origin(self):
+        url, save = f"/play/{self.token()}/__rpgm/save", {"id": 1, "data": "d"}
+        local = f"127.0.0.1:{self.port}"
+        for host, origin, status in (
+            (self.HOST, f"https://{self.HOST}", 200),
+            (self.HOST, f"http://{self.HOST}", 403),
+            (self.HOST, "https://my-pc.tail1234.ts.net", 403),  # the library page
+            (self.HOST, f"http://{local}", 403),
+            (self.HOST, "null", 403),
+            (local, f"http://{local}", 200),
+            (local, f"https://{self.HOST}", 403),
+        ):
+            with self.subTest(host=host, origin=origin):
+                self.assertEqual(self.req("POST", url, save, {"Origin": origin}, host=host)[0], status)
+
+    def test_a_proxys_headers_change_nothing(self):
+        said = {
+            "Tailscale-User-Login": "ann@example.com",
+            "X-Forwarded-Host": self.HOST,
+            "X-Forwarded-Proto": "https",
+            "Cookie": "harbor_session=x",
+        }
+        self.assertEqual(self.req("GET", "/play/nope/", headers=said, host=self.HOST)[0], 401)
+        t = self.token()
+        self.assertEqual(self.req("GET", f"/play/{t}/", headers=said, host="evil.example")[0], 403)
+        plain, with_them = (self.req("GET", f"/play/{t}/", headers=h, host=self.HOST) for h in ({}, said))
+        self.assertEqual(plain[2], with_them[2])
+
+    def test_a_large_body_is_not_read_without_a_token(self):
+        for path, origin, status in (("nope", None, b"401"), (self.token(), "https://evil.example", b"403")):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+                extra = f"Origin: {origin}\r\n" if origin else ""
+                head = (
+                    f"POST /play/{path}/__rpgm/save HTTP/1.1\r\nHost: {self.HOST}\r\n{extra}"
+                    f"Content-Type: application/json\r\nContent-Length: {DRAIN_MAX + 1}\r\n\r\n"
+                )
+                s.sendall(head.encode())  # and no body: the answer must not wait for it
+                answer = s.makefile("rb").read()  # ends because the connection is closed
+                self.assertIn(status, answer.split(b"\r\n")[0])
+                self.assertIn(b"Connection: close", answer)
+
+    def test_a_large_save_still_works_on_a_kept_connection(self):
+        t = self.token()
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        for data in ("x" * (DRAIN_MAX * 3), "small"):
+            body = json.dumps({"id": 1, "data": data})
+            h = {"Host": self.HOST, "Content-Type": "application/json", "Origin": f"https://{self.HOST}"}
+            conn.request("POST", f"/play/{t}/__rpgm/save", body, h)
+            r = conn.getresponse()
+            self.assertEqual((r.status, r.read(), r.getheader("Connection")), (200, b'{"ok": true}', None))
+        conn.close()
+        self.assertEqual(self.lib.saves(1, self.ids["A"]), {"1": "small"})
 
 
 class PlayTimeTests(Base):

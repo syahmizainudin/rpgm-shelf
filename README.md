@@ -59,6 +59,7 @@ Click a game, then **Play** (the address `#game/<id>` shows a game's details dir
 
 - **A second port.** The library page and its API are on one port, and games on another. Browsers treat them as different sites, so a game can't call the page's API or read its answers.
 - **Separate cookies.** Browsers send a host's cookies to every port of it. The games server never reads cookies, and the page opens games under the other loopback name (`localhost` when you use `127.0.0.1`, and the other way round), so the two don't even share cookies. That second part only helps on this computer: with one shared host name (such as through Tailscale) the cookies are shared, and the first part is what protects you.
+- **Other devices.** `rpgm-shelf ui` is for this computer. A host with its own sign-in can pass `GameServer(public_url=)`, the HTTPS address a proxy on this computer serves the games port at. That must never be the library page's own address: a game there could act as you.
 - **Play tokens.** Opening a game makes a random token for you and that game. The game's address carries it, and it reaches only that game's files and your saves for it.
 - **A strict content policy.** A game may load only from the games server. `'unsafe-eval'` is allowed because the engines' graphics library builds code at run time and doesn't draw without it.
 - **No logs, no referrer, no caching.** Addresses carry tokens, so the games server logs nothing, and its answers say not to send referrers or cache.

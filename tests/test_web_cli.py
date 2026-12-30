@@ -54,7 +54,9 @@ class ApiTests(unittest.TestCase):
         status, root = self.req("POST", "/api/games/add-root", {"path": str(self.dir / "Games")})
         self.assertEqual((status, root["games"]), (200, 2))
         st = self.req("GET", "/api/state")[1]
-        self.assertEqual({k for k in st if k.startswith("games")}, {"games", "games_roots", "games_can"})
+        self.assertEqual(
+            {k for k in st if k.startswith("games")}, {"games", "games_roots", "games_can", "games_remote"}
+        )
         a = next(g for g in st["games"] if g["title"] == "A")
         self.assertEqual(self.req("GET", f"/api/games/cover?id={a['id']}"), (200, PNG))
         z = next(g for g in st["games"] if g["title"] == "Z")
