@@ -4,7 +4,7 @@ Instructions for coding agents working in this repository. Read `README.md` for 
 
 ## What this repo is
 
-A library and browser player for RPG Maker MV and MZ games, with saves on the server per user. A public tool; harbor (private) mounts it as a Games tab, as it does cbz-shelf.
+A library and browser player for RPG Maker MV and MZ games, with saves on the server per user. A public tool; harbor (also public) mounts it as a Games tab, as it does cbz-shelf.
 
 | Path | What it is |
 |---|---|

@@ -7,7 +7,7 @@ A library and browser player for RPG Maker MV and MZ games. Point it at a folder
 - **Game folders are only read.** Nothing is written into a game's folder. Saves live in rpgm-shelf's database, unless you turn on local saves (below).
 - **Unpack a game zip** into one of your game folders: it goes into a new folder named after the zip, never over anything already there, and the zip is kept. In the page's Game folders dialog, or `rpgm-shelf unpack Game.zip /mnt/d/Games`.
 
-It runs on its own; harbor (a private project) will mount it as a Games tab.
+It runs on its own; [harbor](https://github.com/syahmizainudin/harbor) mounts it as a Games tab.
 
 ## Install
 
