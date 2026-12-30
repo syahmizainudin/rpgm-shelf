@@ -2,6 +2,10 @@
 
 Each release has a `## <version>` section. The release pipeline publishes that section as the GitHub release notes, and refuses to release a version without one.
 
+## Unreleased
+
+- Pins cbz-webp 0.5.2 (was 0.5.1), so it installs beside video-shelf 0.8.0 in harbor. Nothing else changes.
+
 ## 0.7.0
 
 - **Playing from other devices, for a host** (`GameServer(public_url="https://…:8443")`, off by default): the games server still listens on 127.0.0.1 only, and accepts one more address, which an HTTPS proxy on this computer serves it at. `play` answers with that `url`, `/api/state` has `games_remote`, and the page uses it when opened from another device. The page never opens a game at its own address. `rpgm-shelf ui` itself stays local.

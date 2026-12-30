@@ -9,7 +9,7 @@ description = "A library and browser player for RPG Maker MV games, with saves k
 readme = "README.md"
 requires-python = ">=3.10"
 # cbz-webp provides the library page's guarded server, natural sorting and path handling.
-dependencies = ["cbz-webp @ git+https://github.com/syahmizainudin/cbz-webp@v0.5.1"]
+dependencies = ["cbz-webp @ git+https://github.com/syahmizainudin/cbz-webp@v0.5.2"]
 
 [project.scripts]
 rpgm-shelf = "rpgmshelf.cli:main"
