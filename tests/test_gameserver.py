@@ -314,6 +314,37 @@ class PublicAddressTests(Base):
                 self.assertIn(status, answer.split(b"\r\n")[0])
                 self.assertIn(b"Connection: close", answer)
 
+    def test_a_body_is_never_taken_for_the_next_request(self):
+        """A proxy reuses connections between visitors: a request hidden in another's body would get
+        an answer meant for someone else."""
+        t = self.token()
+        hidden = f"GET /play/{t}/ HTTP/1.1\r\nHost: {self.HOST}\r\n\r\n"
+        chunked = f"{len(hidden):x}\r\n{hidden}\r\n0\r\n\r\n"
+        length, json_type = f"Content-Length: {len(hidden)}\r\n", "Content-Type: application/json\r\n"
+        for what, line, headers, body in (
+            ("GET", f"GET /play/{t}/js/main.js", length, hidden),
+            ("HEAD", f"HEAD /play/{t}/", length, hidden),
+            ("PUT", f"PUT /play/{t}/", length, hidden),
+            ("OPTIONS", f"OPTIONS /play/{t}/", length, hidden),
+            ("GET chunked", f"GET /play/{t}/", "Transfer-Encoding: chunked\r\n", chunked),
+            ("POST chunked", f"POST /play/{t}/x", json_type + "Transfer-Encoding: chunked\r\n", chunked),
+            ("POST type", f"POST /play/{t}/x", "Content-Type: text/plain\r\n" + length, hidden),
+            ("POST token", "POST /play/nope/x", json_type + length, hidden),
+        ):
+            with self.subTest(what), socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+                s.sendall(f"{line} HTTP/1.1\r\nHost: {self.HOST}\r\n{headers}\r\n{body}".encode())
+                answer = s.makefile("rb").read()  # ends because the connection is closed
+                self.assertEqual(answer.count(b"HTTP/1.1 "), 1, answer[:300])
+
+    def test_a_stalled_connection_is_dropped(self):
+        self.games.httpd.RequestHandlerClass.timeout = 0.2
+        line = f"POST /play/{self.token()}/__rpgm/save HTTP/1.1"
+        head = f"{line}\r\nHost: {self.HOST}\r\nContent-Length: 9\r\n\r\n"
+        for sent in ("", head):  # says nothing; or never sends the body it promised
+            with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+                s.sendall(sent.encode())
+                self.assertEqual(s.recv(100), b"")
+
     def test_a_large_save_still_works_on_a_kept_connection(self):
         t = self.token()
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)

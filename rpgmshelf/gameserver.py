@@ -197,6 +197,20 @@ def make_handler(
         def log_error(self, *args) -> None:
             pass
 
+        def parse_request(self) -> bool:
+            """A body nobody reads must never be taken for the next request: a proxy sends several
+            visitors' requests over one connection. So a request that isn't a POST but has a body
+            ends its connection, and a chunked one (browsers don't send them) is refused."""
+            if not super().parse_request():
+                return False
+            if self.headers.get("Transfer-Encoding"):
+                self.close_connection = True
+                self._error(HTTPStatus.LENGTH_REQUIRED, "send a Content-Length")
+                return False
+            if self.command != "POST" and self.headers.get("Content-Length", "0").strip() != "0":
+                self.close_connection = True
+            return True
+
         # ---------------------------------------------------------------- answers
         def _head(self, status: int, ctype: str, length: int, extra: dict | None = None) -> None:
             self.send_response(status)
