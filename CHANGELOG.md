@@ -2,6 +2,11 @@
 
 Each release has a `## <version>` section. The release pipeline publishes that section as the GitHub release notes, and refuses to release a version without one.
 
+## Unreleased
+
+- **The top of the page is the same as in harbor's Library and Video tabs:** the title with the number of games beside it and **Folders** on the right, then search, sort, **★ Favourites** and the tag filter, in the same place and size.
+- Sorting is labelled **Sort: title**, **last played** and **recently added**. It sorts as before.
+
 ## 0.7.2
 
 - **New colours**, the same as harbor's: navy text on a cool grey, a deeper blue for buttons and links, and a dark theme in the same blues. Text has a contrast of at least 4.5:1 in both, hint text inside fields included.

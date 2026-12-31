@@ -13,7 +13,7 @@ A library and browser player for RPG Maker MV and MZ games, with saves on the se
 | `rpgmshelf/clock.js` | Loaded before the save script in every game: counts the time the page is visible and posts it to `__rpgm/played` every minute, when hidden, and on close. Errors ignored |
 | `rpgmshelf/shim_mv.js`, `shim_mz.js` | The save script for the game's engine, loaded before its `js/main.js`: `StorageManager` reads and writes saves on the server. MV's is synchronous (saves fetched at boot, `Scene_Boot` waits); MZ's is promise-based (`updateForageKeys` fetches them) and its engine is loaded by `main.js`, so `shim_mz.js` patches when `rmmz_managers.js` has run. MZ save names map to ids next to `SAVE_IDS` in `library.py` |
 | `rpgmshelf/web.py` | `GamesAPI` at `/api/games/` on cbz-webp's console server, and `serve_games` |
-| `rpgmshelf/ui.html` | The library page: grid, search, game dialog with Play, folders. One file, no CDN |
+| `rpgmshelf/ui.html` | The library page: grid, search, game dialog with Play, folders. One file, no CDN. Between the two comments "harbor header" is the CSS of the top of the page (title, count, Folders, then search, sort, ★ Favourites and the page's own filters), the same text in cbz-shelf, rpgm-shelf and video-shelf; harbor's tests compare them, so change all three together |
 | `rpgmshelf/cli.py` | `rpgm-shelf ui`, `add`, `scan`, `roots`, `list` |
 | `tests/` | Unit tests over fake games (`helpers.make_game`); `tests/e2e/` is the by-hand browser test with the real engine |
 | `ci/release_notes.py`, `.github/workflows/` | Release gate, CI and release pipelines, as in the other tools |
