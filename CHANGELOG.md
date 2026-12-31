@@ -2,7 +2,7 @@
 
 Each release has a `## <version>` section. The release pipeline publishes that section as the GitHub release notes, and refuses to release a version without one.
 
-## Unreleased
+## 0.8.0
 
 - **The top of the page is the same as in harbor's Library and Video tabs:** the title with the number of games beside it and **Folders** on the right, then search, sort, **★ Favourites** and the tag filter, in the same place and size.
 - Sorting is labelled **Sort: title**, **last played** and **recently added**. It sorts as before.
